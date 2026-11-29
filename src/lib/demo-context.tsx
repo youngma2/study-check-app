@@ -97,6 +97,7 @@ export function DemoStudyProvider({
       setChildProfilePin: async () => ({ ok: true, deviceOnly: true }),
       resetChildProfilePin: async () => ({ ok: true, deviceOnly: true }),
       createProfile: async () => ({ ok: false, error: '체험 화면에서는 만들 수 없어요.' }),
+      deleteMember: async () => ({ ok: false, error: '체험 화면에서는 지울 수 없어요.' }),
       monthlySettlementsFor: () => [],
       settingsSync: 'local',
       saveAppSettings: async () => ({ ok: true, localOnly: true }),

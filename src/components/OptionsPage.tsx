@@ -32,9 +32,10 @@ import { saveLocalNotes } from '../lib/notes';
 import { generateRecoveryCode } from '../lib/pin';
 import { saveLocalTierEvents } from '../lib/rewards';
 import { saveLocalDB } from '../lib/store';
+import { deleteBlockReason } from '../lib/store';
 import { useStudy } from '../lib/study-context';
 import { SUBJECTS, subjectMeta } from '../lib/theme';
-import type { Task } from '../lib/types';
+import type { Member, Task } from '../lib/types';
 import { ArrowLeftIcon, CheckIcon, PlusIcon, TrashIcon } from './icons';
 
 /**
@@ -182,6 +183,10 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
   /** 6차 5번 — 보상 뽑기 설정 저장 상태 */
   const [savingRewards, setSavingRewards] = useState(false);
   const [rewardError, setRewardError] = useState<string | null>(null);
+  /** 7차 1·2번 — 계정 삭제 확인 팝업(2단계 확인) */
+  const [deleteTarget, setDeleteTarget] = useState<Member | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     setBonusDraft(study.appSettings.streakBonuses);
@@ -608,6 +613,30 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
     setPinCurrent('');
     setPinNew('');
     onNotify('부모 관리 PIN을 바꿨어요');
+  };
+
+  /* ---------------- 🗑 프로필·계정 관리 — 7차 1·2번 ---------------- */
+
+  /** 1단계: [삭제] → 확인 팝업을 띄우기만 합니다. */
+  const askDelete = (target: Member) => {
+    setDeleteError(null);
+    setDeleteTarget(target);
+  };
+
+  /** 2단계: 팝업의 [삭제] → 실제로 지웁니다(마지막 관리자는 여기까지 오지 않게 버튼을 잠급니다). */
+  const confirmDelete = async () => {
+    if (!deleteTarget || deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    const target = deleteTarget;
+    const result = await study.deleteMember(target.id);
+    setDeleteBusy(false);
+    if (!result.ok) {
+      setDeleteError(result.error ?? '계정을 지우지 못했어요');
+      return;
+    }
+    setDeleteTarget(null);
+    showSaved(`${target.name} 계정을 지웠어요`);
   };
 
   /* ---------------- 💾 데이터 백업·복원 (4차 7번) ---------------- */
@@ -1843,6 +1872,85 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
               </div>
             </section>
 
+            {/* 7차 1·2번 — 👥 프로필·계정 관리 (학생·관리자 계정 삭제) */}
+            <section
+              data-testid="accounts-section"
+              className="rounded-[22px] bg-white p-3 shadow-card ring-1 ring-slate-900/5"
+            >
+              <p className="text-[12.5px] font-extrabold text-slate-900">👥 프로필·계정 관리</p>
+              <p className="mt-0.5 text-[10px] font-semibold leading-relaxed text-slate-500">
+                학생·관리자 계정을 지울 수 있어요. 지우면 그 계정의 공부 기록·포인트·뽑기 기록도 함께
+                사라져요. <b className="font-extrabold text-slate-700">관리자 계정은 최소 1명은 꼭 남아야 하며</b>,
+                마지막 관리자는 지울 수 없어요.
+              </p>
+              <ul data-testid="account-list" className="mt-2 space-y-1">
+                {study.members.map((item) => {
+                  const reason = deleteBlockReason(study.members, item.id);
+                  const self = item.id === study.currentMember.id;
+                  return (
+                    <li
+                      key={item.id}
+                      data-testid={`account-row-${item.id}`}
+                      className="rounded-xl bg-slate-50 px-2 py-1.5 ring-1 ring-slate-100"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white text-[15px] ring-1 ring-slate-200" aria-hidden>
+                          {item.emoji}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[11.5px] font-extrabold text-slate-800">
+                            {item.name}
+                            {self ? (
+                              <span className="ml-1 rounded-full bg-slate-200/70 px-1 py-0.5 text-[8px] font-extrabold text-slate-500">
+                                지금 사용 중
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="block text-[9px] font-bold text-slate-400">
+                            {item.role === 'parent' ? '관리자' : '학생'}
+                            {item.grade ? ` · ${item.grade}` : ''}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          data-testid={`account-delete-${item.id}`}
+                          disabled={Boolean(reason) || deleteBusy}
+                          aria-disabled={Boolean(reason) || deleteBusy}
+                          title={reason ?? `${item.name} 계정 지우기`}
+                          onClick={() => askDelete(item)}
+                          className={cx(
+                            'shrink-0 rounded-lg px-2 py-1 text-[10px] font-extrabold ring-1 transition active:scale-95',
+                            reason
+                              ? 'bg-slate-100 text-slate-300 ring-slate-200'
+                              : 'bg-rose-50 text-rose-500 ring-rose-100',
+                          )}
+                        >
+                          {reason ? '삭제 불가' : '삭제'}
+                        </button>
+                      </div>
+                      {reason ? (
+                        <p
+                          data-testid={`account-block-${item.id}`}
+                          className="mt-1 rounded-lg bg-amber-50 px-2 py-1 text-[9px] font-bold leading-relaxed text-amber-700 ring-1 ring-amber-100"
+                        >
+                          🔒 {reason}
+                        </p>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+              {deleteError ? (
+                <p data-testid="account-delete-error" className="mt-1.5 text-[10px] font-bold text-rose-500">
+                  {deleteError}
+                </p>
+              ) : null}
+              <p className="mt-1.5 text-[9px] font-semibold leading-relaxed text-slate-400">
+                지운 계정의 공부·포인트·뽑기 기록은 되살릴 수 없어요. 필요하면 먼저
+                <b className="font-extrabold text-slate-500"> 💾 데이터 백업</b>으로 저장해 두세요.
+              </p>
+            </section>
+
             {/* 4차 7번 — 데이터 백업·복원 */}
             <section
               data-testid="backup-section"
@@ -1998,6 +2106,55 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
                 className="flex-1 rounded-2xl bg-slate-900 py-2.5 text-[12px] font-extrabold text-white transition active:scale-[0.98] disabled:opacity-50"
               >
                 {restoreBusy ? '복원하는 중…' : '복원'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* 7차 1·2번 — 계정 삭제 2단계 확인 팝업 */}
+      {deleteTarget ? (
+        <div
+          data-testid="account-delete-confirm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="계정 삭제 확인"
+          className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-900/55 px-6 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-[320px] rounded-[26px] bg-white p-5 text-center shadow-2xl">
+            <p className="text-[26px] leading-none" aria-hidden>
+              {deleteTarget.emoji}
+            </p>
+            <h2 className="mt-2 text-[15px] font-extrabold tracking-tight text-slate-900">
+              {deleteTarget.name} 계정을 지울까요?
+            </h2>
+            <p
+              data-testid="account-delete-warning"
+              className="mt-1 text-[10.5px] font-semibold leading-relaxed text-slate-500"
+            >
+              {deleteTarget.role === 'parent' ? '관리자' : '학생'} 계정이에요.
+              <br />이 계정의 공부 기록·포인트·뽑기 기록도 함께 사라지고, 되살릴 수 없어요.
+            </p>
+            {deleteError ? (
+              <p className="mt-1.5 text-[10px] font-bold text-rose-500">{deleteError}</p>
+            ) : null}
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                data-testid="account-delete-cancel"
+                onClick={() => setDeleteTarget(null)}
+                className="flex-1 rounded-2xl bg-slate-100 py-2.5 text-[12px] font-extrabold text-slate-600 transition active:scale-[0.98]"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                data-testid="account-delete-apply"
+                disabled={deleteBusy}
+                onClick={() => void confirmDelete()}
+                className="flex-1 rounded-2xl bg-rose-600 py-2.5 text-[12px] font-extrabold text-white shadow-lg shadow-rose-500/25 transition active:scale-[0.98] disabled:opacity-50"
+              >
+                {deleteBusy ? '지우는 중…' : '삭제'}
               </button>
             </div>
           </div>

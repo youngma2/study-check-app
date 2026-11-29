@@ -217,6 +217,12 @@ export interface AppSettings {
   parentRecovery: ParentRecovery | null;
   /** 🆕 부모가 만든 프로필 — DB 구성원(family_members)에 더해 화면에 함께 보입니다(추가 SQL 없음). */
   extraMembers: Member[];
+  /**
+   * 🗑 지운 계정(프로필) id — 가족 DB 모드에서는 구성원 줄을 실제로 지우지 않고(추가 SQL 없음)
+   * 여기에 적어 모든 폰에서 화면에 보이지 않게 합니다(소프트 삭제). 이 폰 저장 모드에서는
+   * 구성원 줄을 실제로 지우고, 이 목록은 지운 기록으로만 남깁니다.
+   */
+  removedMembers: string[];
   /** 🔐 프로필별 4자리 PIN — 평문은 저장하지 않고 솔트+해시만 둡니다(가족 설정 JSON). */
   profilePins: Record<string, ProfilePin>;
   /** 📅 월말 결산에 남긴 지난달 기록 (memberId → season → 결산) */
@@ -272,6 +278,7 @@ export function defaultAppSettings(): AppSettings {
     profileGrades: {},
     parentRecovery: null,
     extraMembers: [],
+    removedMembers: [],
     profilePins: {},
     settlements: {},
   };
@@ -653,6 +660,16 @@ export function normalizeAppSettings(value: unknown): AppSettings {
     return true;
   }).slice(0, 8);
 
+  // 🗑 지운 계정 — 프로필 id 모양만, 겹치지 않게, 최근 32개까지 기억합니다.
+  const removedMembers: string[] = [];
+  if (Array.isArray(raw.removedMembers)) {
+    for (const value of raw.removedMembers) {
+      if (typeof value !== 'string' || !/^mem_[a-z0-9_]{2,40}$/i.test(value)) continue;
+      if (removedMembers.includes(value)) continue;
+      removedMembers.push(value);
+    }
+  }
+
   // 🔐 프로필 PIN — 솔트·해시(16진수)만 둡니다.
   const profilePins: Record<string, ProfilePin> = {};
   if (raw.profilePins && typeof raw.profilePins === 'object') {
@@ -704,6 +721,7 @@ export function normalizeAppSettings(value: unknown): AppSettings {
     profileGrades,
     parentRecovery,
     extraMembers: keptExtraMembers,
+    removedMembers: removedMembers.slice(-32),
     profilePins,
     settlements,
   };

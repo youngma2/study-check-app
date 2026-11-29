@@ -347,3 +347,52 @@ export function deleteTask(db: StudyDB, actor: Member, taskId: string): StudyDB 
   }
   return { ...db, tasks: db.tasks.filter((item) => item.id !== taskId) };
 }
+
+/* ------------------------------------------------------------------ */
+/* 계정(구성원) 삭제 — 7차 1·2번                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 계정을 지울 수 없는 이유 — 지울 수 있으면 null.
+ * · 마지막 관리자(부모) 1명은 무조건 남깁니다(7차 2번).
+ * · 마지막 계정 하나만 남는 경우도 막습니다(가족 화면이 비지 않게).
+ * 화면(옵션 → 프로필·계정 관리)에서도 같은 함수로 버튼을 잠급니다.
+ */
+export function deleteBlockReason(allMembers: Member[], memberId: string): string | null {
+  const target = allMembers.find((member) => member.id === memberId);
+  if (!target) return '지울 계정을 찾지 못했어요.';
+  const remaining = allMembers.filter((member) => member.id !== memberId);
+  if (remaining.length === 0) return '마지막 계정은 지울 수 없어요.';
+  if (target.role === 'parent' && !remaining.some((member) => member.role === 'parent')) {
+    return '관리자는 최소 1명이 남아야 해요. 마지막 관리자는 지울 수 없어요.';
+  }
+  return null;
+}
+
+/**
+ * 구성원(계정) 지우기 — 부모만. 그 사람의 공부·상점 줄도 함께 지웁니다.
+ * `allMembers` 에는 가족 설정으로 만든 프로필(extraMembers)까지 넣어 주세요 —
+ * 마지막 관리자 판정이 화면에 보이는 모든 계정을 기준으로 이뤄지게 하기 위해서입니다.
+ * 가족 DB 모드에서는 이 함수 대신 지운 목록(removedMembers)으로 화면에서 숨깁니다(추가 SQL 없음).
+ */
+export function deleteMember(
+  db: StudyDB,
+  actor: Member,
+  memberId: string,
+  allMembers: Member[] = db.members,
+): StudyDB {
+  if (actor.role !== 'parent') throw new PermissionError('계정 삭제는 부모님만 할 수 있어요.');
+  const target = allMembers.find((member) => member.id === memberId) ?? memberById(db, memberId);
+  if (!target) throw new PermissionError('지울 계정을 찾지 못했어요.');
+  if (target.family_id && target.family_id !== actor.family_id) {
+    throw new PermissionError('같은 가족 구성원만 지울 수 있어요.');
+  }
+  const reason = deleteBlockReason(allMembers, memberId);
+  if (reason) throw new PermissionError(reason);
+
+  return {
+    ...db,
+    members: db.members.filter((member) => member.id !== memberId),
+    tasks: db.tasks.filter((task) => task.member_id !== memberId),
+  };
+}

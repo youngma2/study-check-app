@@ -6,6 +6,8 @@ import {
   changeTaskStatus,
   createDemoDB,
   createInitialDB,
+  deleteBlockReason,
+  deleteMember as deleteMemberPure,
   deleteTask as deleteTaskPure,
   editTask as editTaskPure,
   familyOf,
@@ -208,6 +210,8 @@ export interface StudyContextValue {
     },
     actorId?: string,
   ) => Promise<ActionResult & { memberId?: string }>;
+  /** 🗑 계정(학생·관리자) 지우기 — 부모만. 관리자는 최소 1명이 남습니다(7차 1·2번). */
+  deleteMember: (memberId: string) => Promise<ActionResult>;
   /** 📅 최근 12개월 월말 결산 최종 티어 (지난달부터) */
   monthlySettlementsFor: (memberId: string) => MonthSettlement[];
   /** 'cloud' = 가족 폰이 함께 씀 / 'local' = 이 기기에만(SQL 실행 전) */
@@ -286,6 +290,19 @@ function changeBetween(prev: StudyDB, next: StudyDB, actorId: string): StorageCh
   return changed;
 }
 
+/**
+ * 🗑 지운 계정(removedMembers)의 구성원과 그 사람의 공부 줄을 화면에서 뺀 새 DB.
+ * 가족 DB 모드에서는 표의 줄을 지우지 않고 이렇게 화면에서만 숨깁니다(추가 SQL 없음).
+ * 모든 계정이 지워지는 경우(있을 수 없음)에는 화면이 비지 않게 그대로 둡니다.
+ */
+function withoutRemoved(db: StudyDB, removedIds: string[]): StudyDB {
+  if (removedIds.length === 0) return db;
+  const hidden = new Set(removedIds);
+  const members = db.members.filter((member) => !hidden.has(member.id));
+  if (members.length === db.members.length || members.length === 0) return db;
+  return { ...db, members, tasks: db.tasks.filter((task) => !hidden.has(task.member_id)) };
+}
+
 export function StudyProvider({ children }: { children: ReactNode }) {
   const local = useMemo(() => new LocalStorageAdapter(), []);
   const cloud = useMemo(() => createSupabaseAdapter(), []);
@@ -325,13 +342,14 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   }, [currentMemberId]);
 
   const applyDb = useCallback((next: StudyDB) => {
-    dbRef.current = next;
-    setDb(next);
+    const visible = withoutRemoved(next, appSettingsRef.current.removedMembers);
+    dbRef.current = visible;
+    setDb(visible);
     setCurrentMemberIdState((prev) =>
-      next.members.some((member) => member.id === prev) ||
+      visible.members.some((member) => member.id === prev) ||
       appSettingsRef.current.extraMembers.some((member) => member.id === prev)
         ? prev
-        : next.members.find((member) => member.role === 'parent')?.id ?? next.members[0]?.id ?? prev,
+        : visible.members.find((member) => member.role === 'parent')?.id ?? visible.members[0]?.id ?? prev,
     );
   }, []);
 
@@ -648,6 +666,22 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setAppSettingsState(next);
     saveLocalAppSettings(next);
   }, []);
+
+  // 🗑 다른 폰에서 계정을 지웠거나(removedMembers) 이 폰에서 지웠을 때 —
+  // 그 계정과 공부 줄을 화면에서 즉시 뺍니다. (가족 DB 표의 줄은 그대로 두는 소프트 삭제)
+  useEffect(() => {
+    const next = withoutRemoved(dbRef.current, appSettings.removedMembers);
+    if (next === dbRef.current) return;
+    dbRef.current = next;
+    setDb(next);
+    const stillThere =
+      next.members.some((member) => member.id === currentMemberIdRef.current) ||
+      appSettingsRef.current.extraMembers.some((member) => member.id === currentMemberIdRef.current);
+    if (!stillThere) {
+      const fallback = next.members.find((member) => member.role === 'parent') ?? next.members[0];
+      if (fallback) setCurrentMemberIdState(fallback.id);
+    }
+  }, [appSettings.removedMembers]);
 
   /** addTask 는 아래에서 만들어지므로, 상자 정산(openReward)이 나중에 부를 수 있게 참조만 둡니다. */
   const addTaskRef = useRef<((input: NewTaskInput) => Promise<ActionResult>) | null>(null);
@@ -1236,14 +1270,15 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       }
 
       if (next !== prev) {
-        dbRef.current = next;
-        setDb(next);
+        const visible = withoutRemoved(next, appSettingsRef.current.removedMembers);
+        dbRef.current = visible;
+        setDb(visible);
         if (
-          !next.members.some((member) => member.id === currentMemberIdRef.current) &&
+          !visible.members.some((member) => member.id === currentMemberIdRef.current) &&
           !appSettingsRef.current.extraMembers.some((member) => member.id === currentMemberIdRef.current) &&
-          next.members[0]
+          visible.members[0]
         ) {
-          setCurrentMemberIdState(next.members[0].id);
+          setCurrentMemberIdState(visible.members[0].id);
         }
       }
     },
@@ -1695,6 +1730,98 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     [cloud, local],
   );
 
+  /**
+   * 🗑 계정(학생·관리자) 지우기 — 7차 1·2번. 부모만, 관리자는 무조건 1명 이상 남깁니다.
+   * · 이 폰 저장(데모) 모드: 구성원과 그 사람의 공부 줄을 실제로 지웁니다.
+   * · 가족 DB 모드: 추가 SQL 없이 가족 설정의 지운 목록(removedMembers)에 적어 화면에서 숨깁니다.
+   * 지운 계정의 프로필 설정·PIN·시간 기록·기본 목록도 함께 정리합니다.
+   */
+  const deleteMember = useCallback(
+    async (memberId: string): Promise<ActionResult> => {
+      const current = dbRef.current;
+      const settings = appSettingsRef.current;
+      const actor =
+        current.members.find((member) => member.id === currentMemberIdRef.current) ?? current.members[0];
+      if (!actor) return { ok: false, error: '가족 정보를 불러오지 못했어요.' };
+      if (actor.role !== 'parent') return { ok: false, error: '계정 삭제는 부모님만 할 수 있어요.' };
+
+      const hidden = new Set(settings.removedMembers);
+      const allMembers = [
+        ...current.members,
+        ...settings.extraMembers.filter(
+          (extra) => !current.members.some((member) => member.id === extra.id),
+        ),
+      ].filter((member) => !hidden.has(member.id));
+      const target = allMembers.find((member) => member.id === memberId);
+      if (!target) return { ok: false, error: '지울 계정을 찾지 못했어요.' };
+      const reason = deleteBlockReason(allMembers, memberId);
+      if (reason) return { ok: false, error: reason };
+
+      // 그 계정에 딸린 설정(이름·아이콘·PIN·결산·시간 기록·기본 목록)을 함께 정리합니다.
+      const drop = <T,>(map: Record<string, T>): Record<string, T> => {
+        const next = { ...map };
+        delete next[memberId];
+        return next;
+      };
+      const presets = { ...settings.presets };
+      for (const [key, preset] of Object.entries(presets)) {
+        if (!preset.items[memberId]) continue;
+        const items = { ...preset.items };
+        delete items[memberId];
+        presets[key] = { ...preset, items };
+      }
+      const patch: Partial<AppSettings> = {
+        extraMembers: settings.extraMembers.filter((member) => member.id !== memberId),
+        removedMembers: [...settings.removedMembers.filter((id) => id !== memberId), memberId].slice(-32),
+        profileEmoji: drop(settings.profileEmoji),
+        profileNames: drop(settings.profileNames),
+        profileGrades: drop(settings.profileGrades),
+        profilePins: drop(settings.profilePins),
+        settlements: drop(settings.settlements),
+        timeUsage: settings.timeUsage.filter((usage) => usage.member_id !== memberId),
+        timeGrants: settings.timeGrants.filter((grant) => grant.member_id !== memberId),
+        presets,
+      };
+
+      const result = await saveSettingsAs(actor.id, patch);
+      if (!result.ok) return { ok: false, error: result.error };
+
+      if (modeRef.current === 'supabase') {
+        // DB 줄은 그대로 — 화면에서만 즉시 뺍니다(설정 동기화로 다른 폰도 함께).
+        const visible = withoutRemoved(current, appSettingsRef.current.removedMembers);
+        if (visible !== dbRef.current) {
+          dbRef.current = visible;
+          setDb(visible);
+        }
+      } else if (current.members.some((member) => member.id === memberId)) {
+        let next: StudyDB;
+        try {
+          next = deleteMemberPure(current, actor, memberId, allMembers);
+        } catch (error) {
+          return { ok: false, error: messageOf(error) };
+        }
+        try {
+          await local.save(next, { type: 'reset', actorId: actor.id });
+        } catch {
+          return { ok: false, error: '이 기기에 저장하지 못했어요.' };
+        }
+        dbRef.current = next;
+        setDb(next);
+      }
+
+      // 지금 쓰던 계정을 지웠으면 남은 관리자(없으면 첫 계정)로 이어서 씁니다.
+      const stillThere =
+        dbRef.current.members.some((member) => member.id === currentMemberIdRef.current) ||
+        appSettingsRef.current.extraMembers.some((member) => member.id === currentMemberIdRef.current);
+      if (!stillThere) {
+        const fallback = dbRef.current.members.find((member) => member.role === 'parent') ?? dbRef.current.members[0];
+        if (fallback) setCurrentMemberIdState(fallback.id);
+      }
+      return { ok: true };
+    },
+    [local, saveSettingsAs],
+  );
+
   /* ---------------------------------------------------------------- */
   /* 🎉 당일 100% 달성 → 🐣 쪼꼬 축하 한마디 (하루·아이당 한 번)            */
   /* ---------------------------------------------------------------- */
@@ -1725,10 +1852,11 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   /** 🖼 아이가 고른 프로필 아이콘(⚙️ 옵션에 저장)을 모든 화면에 반영합니다. */
   const allMembers = useMemo(() => {
     const known = new Set(db.members.map((member) => member.id));
-    // 🆕 부모가 만든 프로필(가족 설정 JSON)을 DB 구성원 뒤에 붙입니다.
-    const extra = appSettings.extraMembers.filter((member) => !known.has(member.id));
+    const hidden = new Set(appSettings.removedMembers);
+    // 🆕 부모가 만든 프로필(가족 설정 JSON)을 DB 구성원 뒤에 붙입니다. (지운 계정은 빼고)
+    const extra = appSettings.extraMembers.filter((member) => !known.has(member.id) && !hidden.has(member.id));
     return [...db.members, ...extra];
-  }, [db.members, appSettings.extraMembers]);
+  }, [db.members, appSettings.extraMembers, appSettings.removedMembers]);
 
   const displayMembers = useMemo(
     () =>
@@ -2125,6 +2253,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       setChildProfilePin,
       resetChildProfilePin,
       createProfile,
+      deleteMember,
       monthlySettlementsFor,
       settingsSync,
       saveAppSettings,
@@ -2193,6 +2322,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setChildProfilePin,
     resetChildProfilePin,
     createProfile,
+    deleteMember,
     monthlySettlementsFor,
     displayMembers,
     unlockParent,
