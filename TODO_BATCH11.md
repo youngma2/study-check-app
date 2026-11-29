@@ -1,6 +1,6 @@
 # 공부 체크 앱 11차 일괄 수정 대기 목록 (`v0.91`)
 
-> ✅ **2026-11-29 완료** — `v0.91` · 서비스워커 `study-check-shell-v21` · `python3 scripts/verify-batch11.py --live` **136개 통과**
+> ✅ **2026-11-29 완료** — `v0.91` · 서비스워커 `study-check-shell-v21` · `python3 scripts/verify-batch11.py --live` **145개 통과**
 > ⚠️ 아이가 만든 프리셋까지 가족 DB에 저장하려면 **`setup.html` 의 SQL 을 한 번 다시 실행**해야 합니다(`p_preset_op`·`p_preset_label` 인자 추가).
 
 1. **상단 좌측 헤더 버전 표기 삭제**

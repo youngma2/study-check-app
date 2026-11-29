@@ -454,7 +454,7 @@ public/icons/             앱 아이콘(192/512/maskable/apple)
 ## 8. 검증 기록
 
 - **11차 1~6번 일괄 반영 (v0.91)** (2026-11-29 · 서비스워커 캐시 `study-check-shell-v21`)
-  - `python3 scripts/verify-batch11.py --live` — **136개 통과** (390×844·360×844 헤드리스 Chrome · 정적 34 + 단위 18 + SQL(PGlite) 23 + 데모 UI 60 + 라이브 읽기 · 콘솔 오류 0 · 가로 넘침 0 · DB 행 수 그대로)
+  - `python3 scripts/verify-batch11.py --live` — **145개 통과** (390×844·360×844 헤드리스 Chrome · 정적 34 + 단위 18 + SQL(PGlite) 23 + 데모 UI 60 + 라이브 읽기 10 · 콘솔 오류 0 · 가로 넘침 0 · DB 행 수 그대로) · 새 배포 자동 새로고침은 `scripts/verify-batch11-sw-update.py` 로 따로 확인
     - ① 상단 좌측 헤더의 버전 표기를 없애고 맨 아래 푸터(`공부 체크 v0.91`)·옵션·도움말에만 남김
     - ② `오늘 공부 추가 → 기본 목록 편집` 에 **옵션과 같은 프리셋 줄**(`PresetBar` 공용 컴포넌트) — 등록된 프리셋을 눌러 확인·전환, `+ 프리셋 추가`·이름 저장·삭제를 **아이·관리자 모두** 사용
       · 프리셋 변경은 **단일 가족 DB**(`family_app_settings`)에 저장 — 아이는 `study_set_self_settings` 의 `p_preset_op`(create/rename/delete)로 저장(기본 3개는 이름·삭제 금지, 최대 12개)
