@@ -670,6 +670,10 @@ export class SupabaseStorageAdapter implements StorageAdapter {
       presetKey?: string | null;
       /** 그 프리셋의 내 기본 항목 목록 (null 이면 그대로) */
       routineItems?: unknown[] | null;
+      /** 11차 2번 — 아이가 **자기 계정에서** 프리셋을 만들고·이름을 바꾸고·지우는 동작 */
+      presetOp?: 'create' | 'rename' | 'delete' | null;
+      /** 그 프리셋의 새 이름 (create·rename 일 때) */
+      presetLabel?: string | null;
     },
   ): Promise<AppSettings> {
     const pinAction = input.clearPin ? 'clear' : input.pin ? 'set' : null;
@@ -683,6 +687,8 @@ export class SupabaseStorageAdapter implements StorageAdapter {
       p_pin_action: pinAction,
       p_preset_key: input.presetKey ?? null,
       p_routine_items: input.routineItems ?? null,
+      p_preset_op: input.presetOp ?? null,
+      p_preset_label: input.presetLabel ?? null,
     });
     if (error) throw toUserError(error);
     const payload = (data ?? {}) as { settings?: unknown };

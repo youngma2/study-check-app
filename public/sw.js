@@ -1,8 +1,14 @@
 /* 공부 체크 — 최소 PWA 서비스 워커
    네트워크 우선(network-first): 새 배포가 있으면 바로 반영되고,
    네트워크가 실패하거나 오프라인일 때만 캐시된 앱 셸을 씁니다.
-   🔔 앱을 닫아 둬도 오는 백그라운드 알림(push)도 여기서 받습니다. */
-const CACHE_NAME = 'study-check-shell-v20';
+   🔔 앱을 닫아 둬도 오는 백그라운드 알림(push)도 여기서 받습니다.
+
+   11차 4번 — 새 버전이 올라오면 모든 폰이 스스로 최신 버전으로 갈아탑니다:
+   · install 에서 곧바로 skipWaiting() (기다리지 않고 새 워커로 교체)
+   · activate 에서 clients.claim() + 옛 캐시(study-check-shell-v*) 삭제
+   · 페이지가 보내는 SKIP_WAITING 메시지도 받습니다
+   · 앱 셸(HTML)은 캐시를 건너뛰고(network-first + no-store) 항상 새로 받습니다 */
+const CACHE_NAME = 'study-check-shell-v21';
 const SCOPE = new URL('./', self.location.href);
 /* 알림 아이콘 — 설치·알림 모두 여기 경로를 씁니다.
    icon: 앱 아이콘(알림 카드 오른쪽 큰 그림)
@@ -52,7 +58,8 @@ self.addEventListener('fetch', (event) => {
 async function networkFirst(request) {
   const cache = await caches.open(CACHE_NAME);
   try {
-    const response = await fetch(request);
+    // 11차 4번 — 화면(HTML)은 브라우저 HTTP 캐시도 건너뛰고 새로 받습니다(새 배포가 바로 보이게).
+    const response = await fetch(request, request.mode === 'navigate' ? { cache: 'no-store' } : undefined);
     if (response.ok && response.type === 'basic') {
       await cache.put(request, response.clone());
     }
@@ -193,6 +200,11 @@ self.addEventListener('message', (event) => {
   const data = event.data || {};
   if (data.type === 'study-push-config' && data.config) {
     event.waitUntil(idbSet('config', data.config));
+    return;
+  }
+  // 11차 4번 — 앱이 새 버전을 알게 되면 기다리지 않고 바로 교체합니다.
+  if (data.type === 'study-check-skip-waiting') {
+    event.waitUntil(self.skipWaiting());
   }
 });
 

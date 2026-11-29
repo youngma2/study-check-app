@@ -37,6 +37,7 @@ import { useStudy } from '../lib/study-context';
 import { SUBJECTS, subjectMeta } from '../lib/theme';
 import type { Member } from '../lib/types';
 import { ChildProfileSheet } from './ChildProfileSheet';
+import { PresetBar } from './PresetBar';
 import { ArrowLeftIcon, CheckIcon, PlusIcon, TrashIcon } from './icons';
 
 /**
@@ -123,11 +124,6 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
   const [inlineEdit, setInlineEdit] = useState<{ id: string; title: string } | null>(null);
   /** 8번 — '다른 프리셋에 넣기' 선택기를 연 항목 */
   const [copyMenuFor, setCopyMenuFor] = useState<string | null>(null);
-  /** 7번 — + 프리셋 추가 입력 */
-  const [newPresetOpen, setNewPresetOpen] = useState(false);
-  const [newPresetName, setNewPresetName] = useState('');
-  /** 지금 보고 있는(부모가 만든) 프리셋 이름 고치기 */
-  const [presetNameDraft, setPresetNameDraft] = useState('');
   /** 저장되었습니다 팝업 */
   const [flash, setFlash] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -200,13 +196,11 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
 
   const member = study.children.find((item) => item.id === memberId) ?? study.children[0];
   const presetList = useMemo(() => presetMetas(settings), [settings]);
-  const activeMeta = presetList.find((preset) => preset.key === settings.activePreset) ?? presetList[0];
   const viewMeta = presetList.find((preset) => preset.key === presetView) ?? presetList[0];
 
   // 보는 프리셋이 사라졌으면(다른 폰에서 지웠으면) 지금 쓰는 프리셋으로 돌아갑니다.
   useEffect(() => {
     if (!presetList.some((preset) => preset.key === presetView)) setPresetView(settings.activePreset);
-    setPresetNameDraft(viewMeta?.label ?? '');
   }, [presetList, presetView, settings.activePreset, viewMeta?.label]);
 
   /** "저장되었습니다" 팝업 — 앞의 타이머가 뒤의 팝업을 지우지 않게 하나만 돕니다. */
@@ -326,41 +320,41 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
     if (await save({ presets: next.presets })) showSaved(`'${item.title}' 을(를) ${label} 프리셋에 넣었습니다`);
   };
 
-  /** 7번 — + 프리셋 추가 */
-  const addPreset = async () => {
-    const name = newPresetName.trim();
+  /** 7번 — + 프리셋 추가 (11차 2번: 공용 PresetBar 가 이름을 받아 부릅니다) */
+  const addPreset = async (rawName: string): Promise<boolean> => {
+    const name = rawName.trim();
     if (!name) {
       onNotify('프리셋 이름을 적어 주세요');
-      return;
+      return false;
     }
     const created = addCustomPreset(study.appSettings, name);
-    if (await save({ presets: created.settings.presets })) {
-      setPresetView(created.key);
-      setNewPresetName('');
-      setNewPresetOpen(false);
-      showSaved(`'${name}' 프리셋을 만들었습니다`);
-    }
+    if (!(await save({ presets: created.settings.presets }))) return false;
+    setPresetView(created.key);
+    showSaved(`'${name}' 프리셋을 만들었습니다`);
+    return true;
   };
 
   /** 7번 — 부모가 만든 프리셋 이름 바꾸기 */
-  const renamePresetNow = async () => {
-    const name = presetNameDraft.trim();
+  const renamePresetNow = async (rawName: string): Promise<boolean> => {
+    const name = rawName.trim();
     if (!name) {
       onNotify('프리셋 이름을 적어 주세요');
-      return;
+      return false;
     }
     const next = renameCustomPreset(study.appSettings, presetView, name);
-    if (await save({ presets: next.presets })) showSaved('저장되었습니다');
+    if (!(await save({ presets: next.presets }))) return false;
+    showSaved('저장되었습니다');
+    return true;
   };
 
   /** 7번 — 부모가 만든 프리셋 지우기 */
-  const deletePresetNow = async () => {
-    if (!window.confirm(`'${viewMeta.label}' 프리셋을 지울까요? 안에 넣어 둔 목록도 함께 사라져요.`)) return;
+  const deletePresetNow = async (): Promise<boolean> => {
+    if (!window.confirm(`'${viewMeta.label}' 프리셋을 지울까요? 안에 넣어 둔 목록도 함께 사라져요.`)) return false;
     const next = removeCustomPreset(study.appSettings, presetView);
-    if (await save({ presets: next.presets, activePreset: next.activePreset })) {
-      setPresetView(next.activePreset);
-      showSaved('프리셋을 지웠습니다');
-    }
+    if (!(await save({ presets: next.presets, activePreset: next.activePreset }))) return false;
+    setPresetView(next.activePreset);
+    showSaved('프리셋을 지웠습니다');
+    return true;
   };
 
   /** 6번 — 맨 아래 [이 프리셋 저장] : 지금 보이는 목록을 그대로 저장합니다. */
@@ -819,137 +813,24 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
         {tab === 'routines' ? (
           <>
             <section className="rounded-[22px] bg-white p-3 shadow-card ring-1 ring-slate-900/5">
-              <p className="text-[10px] font-extrabold tracking-wide text-slate-400">프리셋 — 눌러서 보고 고치기</p>
-              <div className="mt-1.5 grid grid-cols-3 gap-1.5">
-                {presetList.map((preset) => (
-                  <button
-                    key={preset.key}
-                    type="button"
-                    data-testid={`preset-${preset.key}`}
-                    onClick={() => {
-                      setPresetView(preset.key);
-                      setCopyMenuFor(null);
-                      setInlineEdit(null);
-                      resetDraft();
-                    }}
-                    aria-pressed={preset.key === presetView}
-                    className={cx(
-                      'flex flex-col items-center gap-0.5 rounded-2xl py-2 text-[10.5px] font-extrabold ring-1 transition active:scale-95',
-                      preset.key === presetView
-                        ? 'bg-indigo-600 text-white ring-indigo-600 shadow-lg shadow-indigo-500/25'
-                        : 'bg-slate-50 text-slate-600 ring-slate-200',
-                    )}
-                  >
-                    <span className="text-[15px] leading-none" aria-hidden>
-                      {preset.emoji}
-                    </span>
-                    {preset.label}
-                    {preset.key === settings.activePreset ? (
-                      <span className={cx('text-[8px] font-bold', preset.key === presetView ? 'text-white/80' : 'text-indigo-500')}>
-                        사용 중
-                      </span>
-                    ) : (
-                      <span className="text-[8px] font-bold opacity-60">보기</span>
-                    )}
-                  </button>
-                ))}
-              </div>
-
-              {/* 7번 — + 프리셋 추가 (기본 3개 외에 이름을 정해 원하는 만큼) */}
-              {newPresetOpen ? (
-                <div className="mt-1.5 flex gap-1">
-                  <input
-                    data-testid="preset-new-name"
-                    value={newPresetName}
-                    maxLength={20}
-                    autoFocus
-                    onChange={(event) => setNewPresetName(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') void addPreset();
-                      if (event.key === 'Escape') setNewPresetOpen(false);
-                    }}
-                    placeholder="새 프리셋 이름 (예: 주말, 시험 2주 전)"
-                    className="min-w-0 flex-1 rounded-xl bg-slate-50 px-2.5 py-2 text-[11px] font-bold text-slate-800 outline-none ring-1 ring-slate-200 placeholder:text-slate-300 focus:ring-indigo-300"
-                  />
-                  <button
-                    type="button"
-                    data-testid="preset-new-save"
-                    disabled={busy}
-                    onClick={() => void addPreset()}
-                    className="shrink-0 rounded-xl bg-indigo-600 px-3 py-2 text-[10.5px] font-extrabold text-white transition active:scale-95 disabled:opacity-50"
-                  >
-                    추가
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="preset-new-cancel"
-                    onClick={() => setNewPresetOpen(false)}
-                    className="shrink-0 rounded-xl bg-white px-2.5 py-2 text-[10.5px] font-extrabold text-slate-500 ring-1 ring-slate-200"
-                  >
-                    취소
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  data-testid="preset-new"
-                  onClick={() => {
-                    setNewPresetName('');
-                    setNewPresetOpen(true);
-                  }}
-                  className="mt-1.5 flex w-full items-center justify-center gap-1 rounded-xl border border-dashed border-indigo-200 bg-indigo-50/50 py-1.5 text-[10.5px] font-extrabold text-indigo-600 transition active:scale-[0.99]"
-                >
-                  <PlusIcon className="h-3 w-3" strokeWidth={2.6} />
-                  프리셋 추가
-                </button>
-              )}
-
-              {/* 7번 — 부모가 만든 프리셋은 이름 바꾸기·지우기가 됩니다. */}
-              {viewMeta.custom ? (
-                <div data-testid="preset-manage" className="mt-1.5 flex gap-1">
-                  <input
-                    data-testid="preset-rename"
-                    value={presetNameDraft}
-                    maxLength={20}
-                    onChange={(event) => setPresetNameDraft(event.target.value)}
-                    className="min-w-0 flex-1 rounded-xl bg-slate-50 px-2.5 py-1.5 text-[10.5px] font-bold text-slate-800 outline-none ring-1 ring-slate-200 focus:ring-indigo-300"
-                  />
-                  <button
-                    type="button"
-                    data-testid="preset-rename-save"
-                    onClick={() => void renamePresetNow()}
-                    className="shrink-0 rounded-xl bg-slate-900 px-2.5 py-1.5 text-[10px] font-extrabold text-white transition active:scale-95"
-                  >
-                    이름 저장
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="preset-delete"
-                    onClick={() => void deletePresetNow()}
-                    className="shrink-0 rounded-xl bg-rose-50 px-2.5 py-1.5 text-[10px] font-extrabold text-rose-500 ring-1 ring-rose-100 transition active:scale-95"
-                  >
-                    삭제
-                  </button>
-                </div>
-              ) : null}
-
-              <p data-testid="active-preset" className="mt-2 text-[9.5px] font-bold leading-relaxed text-slate-400">
-                지금 <b className="font-extrabold text-indigo-600">{viewMeta.label}</b> 목록을 고치고 있어요.
-                실제로 쓰는 목록은 <b className="font-extrabold text-slate-600">{activeMeta.label}</b> 이에요.
-                {presetView !== settings.activePreset ? (
-                  <button
-                    type="button"
-                    data-testid="preset-activate"
-                    onClick={() => setPresetConfirm(presetView)}
-                    className="ml-1 rounded-full bg-indigo-600 px-2 py-0.5 text-[9px] font-extrabold text-white active:scale-95"
-                  >
-                    이 프리셋 적용
-                  </button>
-                ) : null}
-              </p>
-              <p className="mt-1 text-[9px] font-semibold leading-relaxed text-slate-400">
-                학기중은 지난 기록으로 기본이 채워져 있고, 나머지(방학·시험기간·내가 만든 것)는 비어 있어요 — 직접 채워 주세요.
-              </p>
+              {/* 11차 2번 — `오늘 공부 추가 → 기본 목록 편집` 과 같은 프리셋 줄(PresetBar)을 씁니다. */}
+              <PresetBar
+                presets={presetList}
+                viewKey={presetView}
+                activeKey={settings.activePreset}
+                busy={busy}
+                onSelect={(key) => {
+                  setPresetView(key);
+                  setCopyMenuFor(null);
+                  setInlineEdit(null);
+                  resetDraft();
+                }}
+                onCreate={(label) => addPreset(label)}
+                onRename={(label) => renamePresetNow(label)}
+                onDelete={() => deletePresetNow()}
+                onActivate={() => setPresetConfirm(presetView)}
+                hint="학기중은 지난 기록으로 기본이 채워져 있고, 나머지(방학·시험기간·내가 만든 것)는 비어 있어요 — 직접 채워 주세요."
+              />
             </section>
 
             <section className="rounded-[22px] bg-white p-3 shadow-card ring-1 ring-slate-900/5">

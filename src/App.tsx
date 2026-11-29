@@ -231,6 +231,8 @@ export default function App() {
   const [pickerParentId, setPickerParentId] = useState<string | null>(null);
   /** 프로필 선택 화면에서 아이 PIN 화면을 띄울 아이 */
   const [pickerChildId, setPickerChildId] = useState<string | null>(null);
+  /** 11차 5번 — 아이 PIN 화면의 `부모 PIN으로 열기` 를 눌렀을 때 (관리자 PIN 화면) */
+  const [pickerAdminForChildId, setPickerAdminForChildId] = useState<string | null>(null);
 
   /** 그 프로필로 들어갑니다(이번 방문 기억). */
   const enterAs = useCallback(
@@ -244,6 +246,7 @@ export default function App() {
       setProfilePicked(true);
       setPickerParentId(null);
       setPickerChildId(null);
+      setPickerAdminForChildId(null);
     },
     [study],
   );
@@ -640,7 +643,13 @@ export default function App() {
 
   const handleSave = async (input: NewTaskInput, editingId?: string): Promise<ActionResult> => {
     const result = editingId
-      ? await editTask(editingId, { title: input.title, subject: input.subject, due_date: input.due_date })
+      ? await editTask(editingId, {
+          title: input.title,
+          subject: input.subject,
+          due_date: input.due_date,
+          // 11차 3번 — `부모 확인` 체크를 그대로 저장합니다(빈 값이면 표시를 지웁니다).
+          note: input.note ?? '',
+        })
       : await addTask(input);
 
     if (result.ok) {
@@ -777,6 +786,9 @@ export default function App() {
   if (!profilePicked || pickedChildGone) {
     const pickerTarget = pickerParentId ? study.members.find((member) => member.id === pickerParentId) ?? null : null;
     const pickerChild = pickerChildId ? study.members.find((member) => member.id === pickerChildId) ?? null : null;
+    const pickerAdminForChild = pickerAdminForChildId
+      ? study.members.find((member) => member.id === pickerAdminForChildId) ?? null
+      : null;
     return (
       <div className="min-h-screen bg-[#f5f6fa]">
         <ProfilePicker
@@ -826,6 +838,35 @@ export default function App() {
                 return result;
               }}
               onCancel={() => setPickerChildId(null)}
+              /* 11차 5번 — 부모(관리자)는 아이 PIN 없이 부모 PIN으로 열 수 있습니다. */
+              onUseParentPin={() => setPickerAdminForChildId(pickerChild.id)}
+            />
+          </div>
+        ) : null}
+
+        {/* 11차 5번 — 아이 PIN 화면에서 `부모 PIN으로 열기` → 부모 PIN만 확인하면 그 아이 화면이 열립니다. */}
+        {pickerAdminForChild ? (
+          <div data-testid="picker-admin-for-child" className="fixed inset-0 z-[66] overflow-y-auto bg-[#f5f6fa]">
+            <ParentPinGate
+              familyName={study.familyName}
+              mode={study.parentPinSetupRequired ? 'setup' : 'unlock'}
+              targetName={`${pickerAdminForChild.name} 화면 열기 (관리자)`}
+              children={study.children}
+              onSubmit={async (pin) => {
+                const result = study.parentPinSetupRequired
+                  ? await study.setParentPin(pin)
+                  : await study.unlockParent(pin);
+                if (result.ok) enterAs(pickerAdminForChild.id);
+                return result;
+              }}
+              recoveryQuestion={study.parentRecovery?.question ?? null}
+              onRecover={async (secret, newPin) => {
+                const result = await study.resetParentPinWithRecovery(secret, newPin);
+                if (result.ok) enterAs(pickerAdminForChild.id);
+                return result;
+              }}
+              onSwitchChild={(memberId) => enterAs(memberId)}
+              onCancel={() => setPickerAdminForChildId(null)}
             />
           </div>
         ) : null}
@@ -905,6 +946,13 @@ export default function App() {
         pendingCount={isParent ? weekPending : 0}
         onOpenProfile={() => setProfileOpen(true)}
         onOpenChildProfile={() => setChildProfileId(currentMember.id)}
+        onExitToParent={
+          !isParent && study.parentUnlocked && parents[0]
+            ? () => {
+                study.setCurrentMember(parents[0].id);
+              }
+            : undefined
+        }
         onOpenTimer={isParent ? () => setTimerOpen(true) : undefined}
         onOpenOptions={isParent ? () => setOptionsOpen(true) : undefined}
         onOpenHelp={() => setHelpOpen(true)}

@@ -57,11 +57,15 @@ import {
   boxRewardFor,
   burstActiveToday,
   burstFactorLabel,
+  isBuiltinPreset,
   loadLocalAppSettings,
   loadSelfProfiles,
+  newPresetKey,
   newProfileId,
   normalizeAppSettings,
   remainingBonusMinutes,
+  removeCustomPreset,
+  renameCustomPreset,
   saveLocalAppSettings,
   saveSelfProfiles,
   withBurstPercentChange,
@@ -116,6 +120,22 @@ export interface CopyResult extends ActionResult {
   created: number;
   skipped: number;
 }
+
+/**
+ * 📌 프리셋 하나에 대한 동작 (11차 2번)
+ * · create — 이름만 정해 빈 프리셋을 만듭니다.
+ * · rename — 내가 만든 프리셋의 이름을 바꿉니다.
+ * · delete — 내가 만든 프리셋을 지웁니다(그 안의 목록도 함께).
+ * · use    — 가족이 함께 쓸 프리셋으로 바꿉니다(관리자만).
+ *
+ * 키(`key`)는 아이가 만들 때 앱이 먼저 정해(`p_…`) 그대로 서버에 넘깁니다 —
+ * 그래서 모든 폰이 같은 열쇠로 같은 프리셋을 읽습니다.
+ */
+export type PresetAction =
+  | { kind: 'create'; label: string }
+  | { kind: 'rename'; key: string; label: string }
+  | { kind: 'delete'; key: string }
+  | { kind: 'use'; key: string };
 
 export interface StudyContextValue {
   db: StudyDB;
@@ -187,6 +207,16 @@ export interface StudyContextValue {
     items: RoutineItem[],
     presetKey?: RoutineKey,
   ) => Promise<ActionResult & { localOnly?: boolean }>;
+  /**
+   * 📌 프리셋 만들기·이름 바꾸기·지우기·적용 (11차 2번)
+   * · 관리자: 가족 설정(family_app_settings)에 그대로 저장 — 모든 폰이 함께 씁니다.
+   * · 아이(일반): **자기 계정에서** 프리셋을 만들고 지울 수 있고(saveSelfSettings 의 presetOp),
+   *   역시 같은 가족 설정 한 곳에 저장돼 다른 폰에서도 똑같이 보입니다.
+   * · `use`(가족 전체 적용)는 관리자만.
+   */
+  savePresetAction: (
+    action: PresetAction,
+  ) => Promise<ActionResult & { localOnly?: boolean; key?: string }>;
   /** 🖼 아이 프로필 아이콘 바꾸기 — 부모(PIN) 만 */
   setMemberEmoji: (memberId: string, emoji: string) => Promise<ActionResult>;
   /** 🔥 버스트 타임 배수(1.25 · 1.5 · 1.75 · 2) — 배너·배지에 씁니다. */
@@ -966,12 +996,94 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     [applyAppSettings, cloud, saveSettingsAs],
   );
 
+  /**
+   * 📌 프리셋 만들기·이름 바꾸기·지우기·적용 — 11차 2번 (단일 DB 원칙)
+   *
+   * · 관리자는 `study_set_app_settings`(부모 PIN) 로 가족 설정에 저장합니다.
+   * · 아이는 `study_set_self_settings` 의 presetOp 로 **자기 계정에서 만든 프리셋**을
+   *   같은 가족 설정(family_app_settings) 한 곳에 저장합니다 — 다른 폰에서도 그대로 보입니다.
+   * · SQL 을 아직 실행하지 않은 DB 면 이 폰에만 저장하고 `localOnly` 로 알립니다.
+   */
+  const savePresetAction = useCallback(
+    async (action: PresetAction): Promise<ActionResult & { localOnly?: boolean; key?: string }> => {
+      const current = appSettingsRef.current;
+      const actor =
+        dbRef.current.members.find((member) => member.id === currentMemberIdRef.current) ?? dbRef.current.members[0];
+      if (!actor) return { ok: false, error: '가족 정보를 불러오지 못했어요.' };
+
+      if (action.kind === 'use' && actor.role !== 'parent') {
+        return { ok: false, error: '프리셋 적용(가족 전체)은 부모님만 할 수 있어요.' };
+      }
+
+      let next = current;
+      let key = action.kind === 'create' ? newPresetKey() : action.key;
+      if (action.kind === 'create') {
+        const label = action.label.trim().slice(0, 20);
+        if (!label) return { ok: false, error: '프리셋 이름을 적어 주세요.' };
+        const customs = Object.keys(current.presets).filter((preset) => !isBuiltinPreset(preset));
+        if (customs.length >= 12) return { ok: false, error: '프리셋은 12개까지 만들 수 있어요.' };
+        next = { ...current, presets: { ...current.presets, [key]: { label, items: {} } } };
+      } else if (action.kind === 'rename') {
+        if (isBuiltinPreset(action.key)) return { ok: false, error: '기본 프리셋 이름은 바꿀 수 없어요.' };
+        if (!current.presets[action.key]) return { ok: false, error: '그 프리셋을 찾지 못했어요.' };
+        if (!action.label.trim()) return { ok: false, error: '프리셋 이름을 적어 주세요.' };
+        next = renameCustomPreset(current, action.key, action.label);
+      } else if (action.kind === 'delete') {
+        if (isBuiltinPreset(action.key)) return { ok: false, error: '기본 프리셋은 지울 수 없어요.' };
+        if (!current.presets[action.key]) return { ok: false, error: '그 프리셋을 찾지 못했어요.' };
+        next = removeCustomPreset(current, action.key);
+      } else {
+        if (!current.presets[action.key]) return { ok: false, error: '그 프리셋을 찾지 못했어요.' };
+        next = { ...current, activePreset: action.key };
+      }
+
+      const patch: Partial<AppSettings> =
+        action.kind === 'use'
+          ? { activePreset: next.activePreset }
+          : {
+              presets: next.presets,
+              ...(next.activePreset !== current.activePreset ? { activePreset: next.activePreset } : {}),
+            };
+
+      if (actor.role === 'parent') {
+        const result = await saveSettingsAs(actor.id, patch);
+        return result.ok
+          ? { ok: true, key, localOnly: result.localOnly }
+          : { ok: false, error: result.error };
+      }
+
+      if (cloud && modeRef.current === 'supabase') {
+        try {
+          const saved = await cloud.saveSelfSettings(actor.id, actor.id, {
+            presetOp: action.kind === 'use' ? null : action.kind,
+            presetKey: key,
+            presetLabel:
+              action.kind === 'create' || action.kind === 'rename'
+                ? action.label.trim().slice(0, 20)
+                : null,
+          });
+          applyAppSettings(saved);
+          setSettingsSync('cloud');
+          return { ok: true, key };
+        } catch (error) {
+          if (!(error instanceof StorageSetupError)) {
+            return { ok: false, error: messageOf(error) };
+          }
+          // 아직 SQL 전 — 이 폰에만 저장하고 안내합니다.
+        }
+      }
+
+      applyAppSettings(normalizeAppSettings(next));
+      return { ok: true, key, localOnly: cloud !== null ? true : undefined };
+    },
+    [applyAppSettings, cloud, saveSettingsAs],
+  );
+
   /** ⚙️ 부모 옵션 저장 — 지금 보고 있는 사람 명의로 저장합니다. */
   const saveAppSettings = useCallback(
     (patch: Partial<AppSettings>) => saveSettingsAs(currentMemberIdRef.current, patch),
     [saveSettingsAs],
   );
-
   /** ② 뽑기로 받은 시간에서 분을 나눠 씁니다(부모 전용) — 타이머로 쓸 수도, 바로 차감할 수도 있습니다. */
   const consumeBonusTime = useCallback(
     async (
@@ -2393,6 +2505,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       settingsSync,
       saveAppSettings,
       saveRoutineItems,
+      savePresetAction,
       consumeBonusTime,
       grantBonusTime,
       parentRecovery: appSettings.parentRecovery,
@@ -2445,6 +2558,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     settingsSync,
     saveAppSettings,
     saveRoutineItems,
+    savePresetAction,
     consumeBonusTime,
     grantBonusTime,
     xpRules,

@@ -10,6 +10,11 @@ interface ChildPinGateProps {
   emoji: string;
   onSubmit: (pin: string) => Promise<{ ok: boolean; error?: string }>;
   onCancel: () => void;
+  /**
+   * 11차 5번 — 부모(관리자)는 아이의 개인 PIN 없이 **부모 PIN만으로** 열 수 있습니다.
+   * (넘기지 않으면 예전과 똑같이 아이 PIN만 받습니다)
+   */
+  onUseParentPin?: () => void;
 }
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
@@ -21,7 +26,7 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
  * PIN 은 가족 설정(family_app_settings JSON)에 솔트+해시로만 저장돼 폰끼리 함께 쓰입니다.
  * 잊어버리면 부모가 프로필 화면에서 초기화할 수 있어요.
  */
-export function ChildPinGate({ familyName, name, emoji, onSubmit, onCancel }: ChildPinGateProps) {
+export function ChildPinGate({ familyName, name, emoji, onSubmit, onCancel, onUseParentPin }: ChildPinGateProps) {
   const [digits, setDigits] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -170,6 +175,21 @@ export function ChildPinGate({ familyName, name, emoji, onSubmit, onCancel }: Ch
         </div>
 
         {pending ? <p className="mt-4 text-center text-[11px] font-bold text-indigo-500">확인 중…</p> : null}
+
+        {/* 11차 5번 — 아이 PIN을 몰라도 관리자(부모)는 부모 PIN으로 열 수 있습니다. */}
+        {onUseParentPin ? (
+          <button
+            type="button"
+            data-testid="child-pin-use-parent"
+            onClick={() => {
+              vibrateKey();
+              onUseParentPin();
+            }}
+            className="mx-auto mt-3 block rounded-full bg-white px-3 py-2 text-[11px] font-extrabold text-indigo-600 ring-1 ring-indigo-200 transition active:scale-95"
+          >
+            부모(관리자) PIN으로 열기
+          </button>
+        ) : null}
       </div>
     </div>
   );

@@ -1715,16 +1715,22 @@ revoke all on function public.study_set_app_settings(text, jsonb, text) from pub
 grant execute on function public.study_set_app_settings(text, jsonb, text) to anon, authenticated;
 
 /* ==================================================================
-   🏷 아이가 **자기 것만** 바꾸는 저장 — 10차 1·2번 (DB 단일화)
+   🏷 아이가 **자기 것만** 바꾸는 저장 — 10차 1·2번 · 11차 2번 (DB 단일화)
    ------------------------------------------------------------------
    · 아이(일반) 계정이 자기 폰에서 바꾸는 **닉네임·학년·아이콘·개인 PIN** 과
-     **본인 기본 목록(매일·요일별 반복)** 을 가족 설정(family_app_settings) 한 곳에 씁니다.
+     **본인 기본 목록(매일·요일별 반복)**, 그리고 **자기 계정에서 만드는 프리셋**을
+     가족 설정(family_app_settings) 한 곳에 씁니다.
    · 부모 관리 PIN 은 필요 없지만, 바꿀 수 있는 것은 **자기 키 하나뿐**입니다
      (p_member_id 가 p_actor_id 와 같아야 합니다).
    · 기존 값은 jsonb_set 으로 그 키만 바꿔 끼워서 다른 가족의 값은 건드리지 않습니다.
    · 앱은 이 함수를 아이 프로필 관리·기본 목록 편집에서 부릅니다.
      함수가 아직 없으면 앱은 이 폰에만 저장하고 "SQL 한 번 필요" 를 안내합니다.
+   · 11차 2번 추가: p_preset_op('create'|'rename'|'delete') + p_preset_label 로
+     아이도 프리셋을 만들고·이름을 바꾸고·지울 수 있습니다(기본 3개는 바꿀 수 없음).
    ================================================================== */
+-- 10차 모양(9개 인자)이 이미 있는 DB 에서는 인자 목록이 달라 새 함수가 따로 생기므로,
+-- 옛 모양을 지우고 이번 모양 하나만 남깁니다(옛 앱은 기본값으로 그대로 호출 가능).
+drop function if exists public.study_set_self_settings(text, text, text, text, text, jsonb, text, text, jsonb);
 create or replace function public.study_set_self_settings(
   p_actor_id      text,
   p_member_id     text,
@@ -1734,7 +1740,9 @@ create or replace function public.study_set_self_settings(
   p_pin           jsonb default null,   -- {"salt": "...", "hash": "..."}
   p_pin_action    text default null,    -- 'set' | 'clear' | null
   p_preset_key    text default null,
-  p_routine_items jsonb default null    -- [{ "id", "title", "subject", "days": [0..6], "order", "needParent" }]
+  p_routine_items jsonb default null,   -- [{ "id", "title", "subject", "days": [0..6], "order", "needParent" }]
+  p_preset_op     text default null,    -- 11차 2번 — 'create' | 'rename' | 'delete' | null
+  p_preset_label  text default null     -- 11차 2번 — 만들거나 바꿀 프리셋 이름
 )
 returns jsonb
 language plpgsql
@@ -1754,6 +1762,8 @@ declare
   v_name     text := nullif(btrim(coalesce(p_name, '')), '');
   v_grade    text := nullif(btrim(coalesce(p_grade, '')), '');
   v_emoji    text := nullif(btrim(coalesce(p_emoji, '')), '');
+  v_label    text := nullif(btrim(coalesce(p_preset_label, '')), '');
+  v_custom   int := 0;
 begin
   select * into v_actor from public.family_members where id = p_actor_id;
   if not found then
@@ -1814,6 +1824,65 @@ begin
       'profilePins',
       coalesce(v_settings -> 'profilePins', '{}'::jsonb) - p_member_id
     );
+  end if;
+
+  -- 11차 2번 — 프리셋 만들기·이름 바꾸기·지우기 (아이도 자기 계정에서)
+  if p_preset_op is not null then
+    if p_preset_op not in ('create', 'rename', 'delete') then
+      raise exception '프리셋 동작이 올바르지 않습니다.' using errcode = '22023';
+    end if;
+    if p_preset_key is null or p_preset_key !~ '^(semester|vacation|exam|p_[a-z0-9_]{1,20})$' then
+      raise exception '프리셋 이름이 올바르지 않습니다.' using errcode = '22023';
+    end if;
+    if p_preset_key in ('semester', 'vacation', 'exam') then
+      raise exception '기본 프리셋(학기중·방학·시험기간)은 이름을 바꾸거나 지울 수 없습니다.' using errcode = '22023';
+    end if;
+
+    v_presets := coalesce(v_settings -> 'presets', '{}'::jsonb);
+
+    if p_preset_op = 'create' then
+      if v_label is null then
+        raise exception '프리셋 이름을 적어 주세요.' using errcode = '22023';
+      end if;
+      if length(v_label) > 20 then
+        raise exception '프리셋 이름은 20자까지 적을 수 있습니다.' using errcode = '22023';
+      end if;
+      if v_presets ? p_preset_key then
+        raise exception '이미 있는 프리셋입니다.' using errcode = '22023';
+      end if;
+      select count(*) into v_custom
+        from jsonb_object_keys(v_presets) as key_name
+       where key_name not in ('semester', 'vacation', 'exam');
+      if v_custom >= 12 then
+        raise exception '프리셋은 12개까지 만들 수 있습니다.' using errcode = '22023';
+      end if;
+      v_presets := v_presets || jsonb_build_object(
+        p_preset_key,
+        jsonb_build_object('label', v_label, 'items', '{}'::jsonb)
+      );
+    elsif p_preset_op = 'rename' then
+      if v_label is null then
+        raise exception '프리셋 이름을 적어 주세요.' using errcode = '22023';
+      end if;
+      if length(v_label) > 20 then
+        raise exception '프리셋 이름은 20자까지 적을 수 있습니다.' using errcode = '22023';
+      end if;
+      if not (v_presets ? p_preset_key) then
+        raise exception '그 프리셋을 찾을 수 없습니다.' using errcode = '22023';
+      end if;
+      v_presets := jsonb_set(v_presets, array[p_preset_key, 'label'], to_jsonb(v_label));
+    else
+      if not (v_presets ? p_preset_key) then
+        raise exception '그 프리셋을 찾을 수 없습니다.' using errcode = '22023';
+      end if;
+      v_presets := v_presets - p_preset_key;
+      -- 쓰던 프리셋을 지웠으면 학기중으로 돌립니다(가족 전체가 같은 목록을 보도록).
+      if v_settings ->> 'activePreset' = p_preset_key then
+        v_settings := jsonb_set(v_settings, '{activePreset}', '"semester"'::jsonb);
+      end if;
+    end if;
+
+    v_settings := v_settings || jsonb_build_object('presets', v_presets);
   end if;
 
   if p_routine_items is not null then
@@ -1895,8 +1964,9 @@ begin
 end;
 $$;
 
-revoke all on function public.study_set_self_settings(text, text, text, text, text, jsonb, text, text, jsonb) from public;
-grant execute on function public.study_set_self_settings(text, text, text, text, text, jsonb, text, text, jsonb) to anon, authenticated;
+revoke all on function public.study_set_self_settings(text, text, text, text, text, jsonb, text, text, jsonb, text, text) from public;
+grant execute on function public.study_set_self_settings(text, text, text, text, text, jsonb, text, text, jsonb, text, text) to anon, authenticated;
+notify pgrst, 'reload schema';
 
 -- 다른 폰에서 버스트 타임·기본 목록이 바뀌면 바로 반영(Realtime)
 do $$

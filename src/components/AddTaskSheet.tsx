@@ -1,11 +1,19 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { cx } from '../lib/cx';
 import { SUBJECTS } from '../lib/theme';
-import { itemsForDay, itemsForMember, type RoutineItem } from '../lib/app-settings';
+import {
+  itemsForDay,
+  itemsForMember,
+  presetMetas,
+  type RoutineItem,
+  type RoutineKey,
+} from '../lib/app-settings';
+import { noteWithNeedParent, needParentOf } from '../lib/approval';
 import { fromISODate } from '../lib/date';
 import { defaultItemsForDay, routineFromHistory } from '../lib/defaults';
-import { useStudy, type ActionResult } from '../lib/study-context';
+import { useStudy, type ActionResult, type PresetAction } from '../lib/study-context';
 import type { Member, NewTaskInput, Task } from '../lib/types';
+import { PresetBar } from './PresetBar';
 import { Sheet } from './Sheet';
 
 interface AddTaskSheetProps {
@@ -33,6 +41,57 @@ function FieldLabel({ children }: { children: ReactNode }) {
 }
 
 /**
+ * 11차 3번 — `부모 확인` 체크 + 안내 문구.
+ *
+ * 학부모의 검사가 필요한 과목·숙제(예: 독서록)를 표시해 둡니다.
+ * 체크하고 저장하면 아이 화면에는 `[확인 요청]`, 부모 화면에는 `[확인 완료]` 가 나오고,
+ * 부모가 확인해야 완료·경험치가 들어갑니다(기존 needParent 흐름 그대로).
+ */
+function NeedParentCheck({
+  testId,
+  checked,
+  onChange,
+  compact = false,
+}: {
+  testId: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  compact?: boolean;
+}) {
+  return (
+    <label
+      className={cx(
+        'flex cursor-pointer items-start gap-2 rounded-xl ring-1 transition',
+        compact ? 'px-2 py-1.5' : 'px-3 py-2',
+        checked ? 'bg-amber-50 ring-amber-200' : 'bg-slate-50 ring-slate-200/80',
+      )}
+    >
+      <input
+        type="checkbox"
+        data-testid={testId}
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500"
+      />
+      <span className="min-w-0">
+        <span className={cx('block text-[11.5px] font-extrabold', checked ? 'text-amber-800' : 'text-slate-700')}>
+          부모 확인
+        </span>
+        <span
+          className={cx(
+            'mt-0.5 block text-[9.5px] font-semibold leading-relaxed',
+            checked ? 'text-amber-600' : 'text-slate-400',
+          )}
+        >
+          학부모의 검사가 필요한 과목·숙제에 체크하세요. 아이가 [확인 요청]을 누르면 부모 화면에
+          [확인 완료]가 뜨고, 부모님이 확인해야 완료·경험치가 들어가요.
+        </span>
+      </span>
+    </label>
+  );
+}
+
+/**
  * 📚 `오늘 공부 추가` 창 — 10차 1·3번
  *
  * 두 가지를 **탭으로 확실히 나눠** 보여 줍니다.
@@ -41,6 +100,10 @@ function FieldLabel({ children }: { children: ReactNode }) {
  *
  * ②는 **아이(일반) 계정도 자기 계정에 대해 그대로** 쓸 수 있습니다.
  * (아이가 바꾼 목록은 가족 DB 한 곳에 저장돼 모든 폰에 똑같이 반영됩니다 — 10차 2번)
+ *
+ * 11차 2번 — ②안에 옵션(관리자)과 **같은 프리셋 줄(PresetBar)** 을 넣어,
+ *   등록된 프리셋을 눌러 보고 고르고, `+ 프리셋 추가`·이름 저장·삭제까지 아이도 할 수 있게 했습니다.
+ * 11차 3번 — ①·② 모두에 `부모 확인` 체크와 안내 문구를 넣어 학부모 검사가 필요한 항목을 표시합니다.
  */
 export function AddTaskSheet({
   open,
@@ -61,16 +124,22 @@ export function AddTaskSheet({
   const [date, setDate] = useState(defaultDate);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  /** 11차 3번 — 이 항목을 부모(관리자)가 확인해야 하는지 */
+  const [needParent, setNeedParent] = useState(false);
 
   /* 🔁 기본 목록 편집 상태 */
   const [routineTitle, setRoutineTitle] = useState('');
   const [routineSubject, setRoutineSubject] = useState('etc');
   const [routineDays, setRoutineDays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [routineNeedParent, setRoutineNeedParent] = useState(false);
   const [routineBusy, setRoutineBusy] = useState(false);
   const [routineNote, setRoutineNote] = useState<string | null>(null);
   const [routineError, setRoutineError] = useState<string | null>(null);
   const [inlineId, setInlineId] = useState<string | null>(null);
   const [inlineTitle, setInlineTitle] = useState('');
+  /* 11차 2번 — 지금 보고 고치는 프리셋(실제 적용과는 별개) */
+  const [viewPreset, setViewPreset] = useState<RoutineKey>(() => study.appSettings.activePreset);
+  const [presetBusy, setPresetBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -79,21 +148,30 @@ export function AddTaskSheet({
     setRoutineNote(null);
     setInlineId(null);
     setMode(editing ? 'once' : 'once');
+    setViewPreset(study.appSettings.activePreset);
+    setRoutineNeedParent(false);
     if (editing) {
       setMemberId(editing.member_id);
       setSubject(editing.subject);
       setTitle(editing.title);
       setDate(editing.due_date);
+      setNeedParent(needParentOf(editing));
     } else {
       setMemberId(defaultMemberId);
       setSubject('math');
       setTitle('');
       setDate(defaultDate);
+      setNeedParent(false);
     }
   }, [open, editing, defaultMemberId, defaultDate]);
 
+  const presetList = useMemo(() => presetMetas(study.appSettings), [study.appSettings]);
+  /** 지금 보고 있는 프리셋 — 다른 폰에서 지워졌으면 가족이 쓰는 프리셋으로 돌아갑니다. */
+  const presetKey = presetList.some((preset) => preset.key === viewPreset)
+    ? viewPreset
+    : study.appSettings.activePreset;
+
   const selectedMember = members.find((member) => member.id === memberId) ?? members[0];
-  const presetKey = study.appSettings.activePreset;
   /** 🔁 지금 보고 있는 사람의 기본 목록(지금 쓰는 프리셋) */
   const savedRoutine = useMemo(
     () => (selectedMember ? itemsForMember(study.appSettings, selectedMember.id, presetKey) : []),
@@ -104,8 +182,13 @@ export function AddTaskSheet({
     () => (selectedMember ? routineFromHistory(study.db.tasks, selectedMember.id) : []),
     [study.db.tasks, selectedMember],
   );
-  const routineItems = savedRoutine.length > 0 ? savedRoutine : historyRoutine;
-  const usingHistory = savedRoutine.length === 0 && historyRoutine.length > 0;
+  /**
+   * 11차 2번 — 지난 기록으로 채워 보여 주는 것은 **학기중** 프리셋 하나뿐입니다.
+   * (방학·시험기간·직접 만든 프리셋은 '비어 있는 목록'이 그대로 보여야 합니다)
+   */
+  const historyForPreset = presetKey === 'semester' ? historyRoutine : [];
+  const routineItems = savedRoutine.length > 0 ? savedRoutine : historyForPreset;
+  const usingHistory = savedRoutine.length === 0 && historyForPreset.length > 0;
 
   const applyPreset = (presetTitle: string, presetSubject: string) => {
     setTitle(presetTitle);
@@ -123,8 +206,11 @@ export function AddTaskSheet({
     }
     setSaving(true);
     try {
+      const note = editing
+        ? noteWithNeedParent(editing.note, needParent) ?? ''
+        : noteWithNeedParent(undefined, needParent);
       const result = await onSave(
-        { member_id: memberId, title: trimmed, subject, due_date: date },
+        { member_id: memberId, title: trimmed, subject, due_date: date, note },
         editing?.id,
       );
       if (!result.ok) {
@@ -173,11 +259,13 @@ export function AddTaskSheet({
       subject: routineSubject,
       days: [...routineDays].sort((a, b) => a - b),
       order: routineItems.length,
+      ...(routineNeedParent ? { needParent: true } : {}),
     };
     const saved = await saveRoutine([...routineItems, item], `'${text}' 을(를) 기본 목록에 넣었어요`);
     if (saved) {
       setRoutineTitle('');
       setRoutineSubject('etc');
+      setRoutineNeedParent(false);
     }
   };
 
@@ -197,6 +285,37 @@ export function AddTaskSheet({
       routineItems.map((entry) => (entry.id === item.id ? { ...entry, subject: next } : entry)),
       '과목을 바꿨어요',
     );
+  };
+
+  /** 11차 3번 — 목록의 한 줄을 `부모 확인` 항목으로 켜고 끕니다. */
+  const toggleRoutineNeedParent = (item: RoutineItem) => {
+    void saveRoutine(
+      routineItems.map((entry) =>
+        entry.id === item.id ? { ...entry, needParent: entry.needParent ? undefined : true } : entry,
+      ),
+      item.needParent ? `${item.title} · 부모 확인을 껐어요` : `${item.title} · 부모 확인 항목으로 바꿨어요`,
+    );
+  };
+
+  /* ------------------------------------------------ 📌 프리셋 (11차 2번) */
+
+  const runPresetAction = async (action: PresetAction, message: string): Promise<boolean> => {
+    if (presetBusy) return false;
+    setPresetBusy(true);
+    setRoutineError(null);
+    const result = await study.savePresetAction(action);
+    setPresetBusy(false);
+    if (!result.ok) {
+      setRoutineError(result.error ?? '프리셋을 저장하지 못했어요.');
+      return false;
+    }
+    if (result.key) setViewPreset(result.key);
+    setRoutineNote(
+      result.localOnly
+        ? '이 폰에만 저장했어요 · 가족 폰까지 함께 쓰려면 부모님이 SQL을 한 번 실행해 주세요'
+        : message,
+    );
+    return true;
   };
 
   const saveInlineTitle = async (item: RoutineItem) => {
@@ -236,7 +355,7 @@ export function AddTaskSheet({
     const routine =
       savedRoutine.length > 0
         ? itemsForDay(study.appSettings, selectedMember.id, weekday, presetKey)
-        : historyRoutine;
+        : historyForPreset;
     const items = defaultItemsForDay(study.db.tasks, selectedMember, date, routine, true);
     if (items.length === 0) {
       setRoutineNote(
@@ -255,6 +374,7 @@ export function AddTaskSheet({
         title: item.title,
         subject: item.subject,
         due_date: date,
+        note: item.needParent ? JSON.stringify({ needParent: true }) : undefined,
       });
       if (result.ok) added += 1;
       else firstError = firstError ?? result.error;
@@ -425,6 +545,11 @@ export function AddTaskSheet({
             />
           </div>
 
+          <div>
+            <FieldLabel>학부모 검사</FieldLabel>
+            <NeedParentCheck testId="add-need-parent" checked={needParent} onChange={setNeedParent} />
+          </div>
+
           {error ? (
             <p className="rounded-xl bg-rose-50 px-3 py-2 text-[11px] font-bold text-rose-600">{error}</p>
           ) : null}
@@ -447,6 +572,44 @@ export function AddTaskSheet({
             <p className="mt-0.5 text-[9.5px] font-semibold leading-relaxed text-emerald-600">
               여기에 넣은 공부는 고른 요일마다 계속 다시 씁니다. 이미 지난 날짜의 기록은 바뀌지 않아요.
             </p>
+          </div>
+
+          {/* 11차 2번 — 옵션(관리자) 페이지와 같은 프리셋 줄. 아이도 추가·이름 저장·삭제할 수 있어요. */}
+          <div className="rounded-2xl bg-white p-2 ring-1 ring-slate-900/5">
+            <PresetBar
+              idPrefix="add-preset"
+              presets={presetList}
+              viewKey={presetKey}
+              activeKey={study.appSettings.activePreset}
+              busy={presetBusy}
+              onSelect={(key) => {
+                setViewPreset(key);
+                setInlineId(null);
+                setRoutineNote(null);
+                setRoutineError(null);
+              }}
+              onCreate={(label) => runPresetAction({ kind: 'create', label }, `'${label}' 프리셋을 만들었어요`)}
+              onRename={(label) =>
+                runPresetAction({ kind: 'rename', key: presetKey, label }, '프리셋 이름을 바꿨어요')
+              }
+              onDelete={() => {
+                const target = presetList.find((preset) => preset.key === presetKey);
+                if (!window.confirm(`'${target?.label ?? '이'}' 프리셋을 지울까요? 안에 넣어 둔 목록도 함께 사라져요.`)) {
+                  return false;
+                }
+                return runPresetAction({ kind: 'delete', key: presetKey }, '프리셋을 지웠어요');
+              }}
+              onActivate={
+                isChildView
+                  ? undefined
+                  : () => void runPresetAction({ kind: 'use', key: presetKey }, '이 프리셋을 가족 목록으로 적용했어요')
+              }
+              hint={
+                isChildView
+                  ? '프리셋은 가족 DB 한 곳에 저장돼 모든 폰이 함께 씁니다. 가족 전체에 적용하는 일은 부모님만 해요.'
+                  : '프리셋은 가족 DB 한 곳에 저장돼 모든 폰이 함께 씁니다.'
+              }
+            />
           </div>
 
           <div>
@@ -608,6 +771,21 @@ export function AddTaskSheet({
                         </option>
                       ))}
                     </select>
+                    {/* 11차 3번 — 목록의 이 항목을 `부모 확인` 으로 켜고 끄기 */}
+                    <button
+                      type="button"
+                      data-testid={`routine-need-${item.id}-toggle`}
+                      onClick={() => toggleRoutineNeedParent(item)}
+                      aria-pressed={item.needParent === true}
+                      className={cx(
+                        'rounded-full px-1.5 py-0.5 text-[8.5px] font-extrabold ring-1 transition active:scale-95',
+                        item.needParent
+                          ? 'bg-amber-100 text-amber-700 ring-amber-200'
+                          : 'bg-white text-slate-400 ring-slate-200',
+                      )}
+                    >
+                      부모 확인 {item.needParent ? '켬' : '끔'}
+                    </button>
                   </div>
                 </div>
               ))
@@ -663,6 +841,15 @@ export function AddTaskSheet({
                   </button>
                 );
               })}
+            </div>
+            {/* 11차 3번 — 새로 넣을 항목도 `부모 확인` 으로 표시할 수 있습니다. */}
+            <div className="mt-1.5">
+              <NeedParentCheck
+                testId="routine-new-need"
+                compact
+                checked={routineNeedParent}
+                onChange={setRoutineNeedParent}
+              />
             </div>
             <button
               type="button"
