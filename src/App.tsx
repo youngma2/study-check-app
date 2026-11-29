@@ -1073,8 +1073,7 @@ export default function App() {
           <div className="mt-3 flex items-start gap-2 rounded-2xl bg-amber-50/80 p-3 ring-1 ring-amber-200/70">
             <LockIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
             <p className="text-[10.5px] font-semibold leading-relaxed text-amber-800">
-              <b className="font-extrabold">{currentMember.name}</b> 시점이에요. 공부를 추가하고{' '}
-              <b className="font-extrabold">완료</b>를 누르면 바로 완료로 기록돼요. 항목{' '}
+              공부를 추가하고 <b className="font-extrabold">완료</b>를 누르면 바로 완료로 기록돼요. 항목{' '}
               <b className="font-extrabold">삭제·되돌리기</b>는 부모님만 할 수 있어요.
             </p>
           </div>
@@ -1210,13 +1209,6 @@ export default function App() {
         onLock={lockParent}
         onRename={renameMember}
         onSetEmoji={study.setMemberEmoji}
-        onSetProfilePin={study.setProfilePin}
-        onResetProfilePin={study.resetProfilePin}
-        onManageChild={(memberId) => {
-          setProfileOpen(false);
-          setChildProfileId(memberId);
-        }}
-        hasProfilePin={study.hasProfilePin}
         onResetDemo={async () => {
           const result = await resetDemo();
           notify(result.ok ? '샘플 데이터로 되돌렸어요' : result.error ?? '초기화하지 못했어요');

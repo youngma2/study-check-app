@@ -262,6 +262,26 @@ export function availablePurchasesFor(tasks: Task[], memberId: string): PointEnt
   );
 }
 
+/**
+ * 8차 6번 — 내 구매 내역: 상품을 사서 포인트가 빠진 줄 전부(사용 대기 · 사용 완료).
+ * 부모님이 직접 차감한 줄(➖)은 구매가 아니라서 넣지 않습니다.
+ */
+export function purchaseHistoryFor(tasks: Task[], memberId: string): PointEntry[] {
+  return pointEntriesFor(tasks, memberId).filter(
+    (entry) => entry.kind === 'spend' && entry.delta < 0 && entry.task.title.startsWith('🛒'),
+  );
+}
+
+/** 8차 6번 — 내 사용 내역: 산 것 중 부모님이 [사용 완료] 로 처리해 실제로 쓴 것. */
+export function usageHistoryFor(tasks: Task[], memberId: string): PointEntry[] {
+  return purchaseHistoryFor(tasks, memberId).filter((entry) => entry.delivered);
+}
+
+/** 사용 완료로 처리된 시각 — 없으면 산 시각을 대신 돌려줍니다. */
+export function entryUsedAt(entry: PointEntry): string {
+  return entry.task.verified_at ?? entry.created_at;
+}
+
 /** 장부에 남길 사람 이름 (없으면 '가족') */
 export function memberNameOf(members: Member[], memberId: string): string {
   return members.find((member) => member.id === memberId)?.name ?? '가족';

@@ -36,6 +36,7 @@ import { deleteBlockReason } from '../lib/store';
 import { useStudy } from '../lib/study-context';
 import { SUBJECTS, subjectMeta } from '../lib/theme';
 import type { Member, Task } from '../lib/types';
+import { ChildProfileSheet } from './ChildProfileSheet';
 import { ArrowLeftIcon, CheckIcon, PlusIcon, TrashIcon } from './icons';
 
 /**
@@ -62,6 +63,38 @@ const RECOVERY_QUESTION_PRESETS = [
   '우리 집 차종 또는 번호판 뒷자리는?',
   '어릴 적 가장 친했던 친구 이름은?',
 ] as const;
+
+/**
+ * 8차 1·3번 — `적용`·`저장` 을 누른 뒤 입력칸을 잠가 두는 화면 상태.
+ * 저장되는 가족 설정이 아니라 이 폰의 화면 상태라 localStorage 에만 둡니다(추가 SQL·가족 DB 무관).
+ */
+const OPTION_LOCK_KEY = 'study-check.option-locks.v1';
+
+interface OptionLocks {
+  burstAuto: boolean;
+  streakBonus: boolean;
+}
+
+function readOptionLocks(): OptionLocks {
+  try {
+    const raw = window.localStorage.getItem(OPTION_LOCK_KEY);
+    const value = raw ? (JSON.parse(raw) as Partial<OptionLocks>) : {};
+    return { burstAuto: value.burstAuto === true, streakBonus: value.streakBonus === true };
+  } catch {
+    return { burstAuto: false, streakBonus: false };
+  }
+}
+
+function writeOptionLocks(next: OptionLocks): void {
+  try {
+    window.localStorage.setItem(OPTION_LOCK_KEY, JSON.stringify(next));
+  } catch {
+    // 저장에 실패해도 이번 화면의 잠금은 그대로 둡니다.
+  }
+}
+
+/** 잠긴 입력칸의 회색 글씨 — disabled 입력에서도 회색으로 보이게 -webkit-text-fill-color 까지 지정합니다. */
+const LOCKED_INPUT_STYLE = { color: '#94a3b8', WebkitTextFillColor: '#94a3b8' } as const;
 
 /** 켜기·끄기 스위치 (6차 5번: 보상 뽑기 설정과 함께 옵션으로 옮김) */
 function RewardSwitch({ on }: { on: boolean }) {
@@ -187,10 +220,28 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
   const [deleteTarget, setDeleteTarget] = useState<Member | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  /** 8차 1번 — 버스트 타임 자동 설정 `[적용]`/`[수정]` 잠금 · 적용 전 입력값 */
+  const [burstLocked, setBurstLocked] = useState(() => readOptionLocks().burstAuto);
+  const [burstAutoDraft, setBurstAutoDraft] = useState(settings.burstAuto);
+  const [burstDaysDraft, setBurstDaysDraft] = useState(String(settings.burstAutoDays));
+  /** 8차 3번 — 연속 달성 보너스 `[저장]`/`[수정]` 잠금 */
+  const [bonusLocked, setBonusLocked] = useState(() => readOptionLocks().streakBonus);
+  /** 8차 4번 — 아이 프로필·PIN 관리 (부모 프로필 화면에서 설정·백업으로 옮겨 옴) */
+  const [profilePinEditingId, setProfilePinEditingId] = useState<string | null>(null);
+  const [profilePinDraft, setProfilePinDraft] = useState('');
+  const [profilePinError, setProfilePinError] = useState<string | null>(null);
+  const [profilePinSaving, setProfilePinSaving] = useState(false);
+  const [manageChildId, setManageChildId] = useState<string | null>(null);
 
   useEffect(() => {
     setBonusDraft(study.appSettings.streakBonuses);
   }, [study.appSettings.streakBonuses]);
+
+  /** 다른 폰에서 자동 설정이 바뀌면 잠금 화면의 값도 따라갑니다. */
+  useEffect(() => {
+    setBurstAutoDraft(study.appSettings.burstAuto);
+    setBurstDaysDraft(String(study.appSettings.burstAutoDays));
+  }, [study.appSettings.burstAuto, study.appSettings.burstAutoDays]);
 
   useEffect(() => {
     setBoxDraft(study.appSettings.boxRewards);
@@ -474,6 +525,37 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
     }
   };
 
+  /* ---------------- 8차 1번 — 버스트 타임 자동 설정 [적용] / [수정] 잠금 ---------------- */
+
+  const persistLocks = (patch: Partial<OptionLocks>) => {
+    writeOptionLocks({ burstAuto: burstLocked, streakBonus: bonusLocked, ...patch });
+  };
+
+  /** [적용] — 입력해 둔 자동 설정(켜기·일수)을 저장하고 입력칸을 회색 잠금으로 둡니다. */
+  const applyBurstAuto = async () => {
+    const typed = Math.round(Number(burstDaysDraft));
+    const days = Number.isFinite(typed) ? Math.max(1, Math.min(28, typed)) : settings.burstAutoDays;
+    const next: Partial<AppSettings> = { burstAuto: burstAutoDraft, burstAutoDays: days };
+    // 켠 날부터만 적용 — 지난 날짜 달력에 🔥 가 소급되지 않게.
+    if (burstAutoDraft && !settings.burstAuto) next.burstAutoFrom = koreaTodayISO();
+    if (!(await save(next))) return;
+    setBurstDaysDraft(String(days));
+    setBurstLocked(true);
+    persistLocks({ burstAuto: true });
+    showSaved(
+      burstAutoDraft
+        ? `자동 설정을 ${days}일 전으로 적용했어요 · 고치려면 [수정]`
+        : '자동 설정을 꺼 둔 채로 적용했어요 · 고치려면 [수정]',
+    );
+  };
+
+  /** [수정] — 잠금을 풀어 일수·켜기를 다시 고칠 수 있게 합니다. */
+  const unlockBurstAuto = () => {
+    setBurstLocked(false);
+    persistLocks({ burstAuto: false });
+    onNotify('버스트 타임 자동 설정을 고칠 수 있게 풀었어요');
+  };
+
   const setBoxCount = async (count: number) => {
     if (await save({ boxCount: count })) onNotify(`뽑기 상자를 ${count}개 보여 줄게요`);
   };
@@ -509,24 +591,7 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
     setBoxValue('10');
   };
 
-  /* ---------------- 6차 5번 — 🎁 보상 뽑기 설정 (부모 메인에서 옮겨 옴) ---------------- */
-
-  /** 상자에서 나올 수 있는 게임 시간 후보 — 하나는 남겨 둡니다. */
-  const togglePool = async (minutes: number) => {
-    const pool = study.rewardSettings.pool;
-    const nextPool = pool.includes(minutes)
-      ? pool.filter((value) => value !== minutes)
-      : [...pool, minutes].sort((a, b) => a - b);
-    if (nextPool.length === 0) {
-      setRewardError('보상은 한 가지 이상 남겨 주세요.');
-      return;
-    }
-    setSavingRewards(true);
-    setRewardError(null);
-    const result = await study.saveRewardSettings({ pool: nextPool });
-    setSavingRewards(false);
-    if (!result.ok) setRewardError(result.error ?? '설정을 저장하지 못했어요');
-  };
+  /* ---------------- 6차 5번 — 🎁 승급 알림 (부모 메인에서 옮겨 옴) ---------------- */
 
   const toggleNotify = async (key: 'notify_box' | 'notify_step') => {
     setSavingRewards(true);
@@ -539,7 +604,17 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
   const saveBonuses = async () => {
     // 입력한 일수·XP 를 그대로 보내고, 저장된 뒤의 값으로 확인합니다.
     const draft = bonusDraft.map((bonus) => ({ day: bonus.day, xp: Math.max(0, Math.round(bonus.xp)) }));
-    if (await save({ streakBonuses: draft })) showSaved('저장되었습니다');
+    if (!(await save({ streakBonuses: draft }))) return;
+    setBonusLocked(true);
+    persistLocks({ streakBonus: true });
+    showSaved('저장되었습니다 · 고치려면 [수정]');
+  };
+
+  /** 8차 3번 — [수정] 을 누르면 입력칸이 다시 살아납니다. */
+  const unlockBonuses = () => {
+    setBonusLocked(false);
+    persistLocks({ streakBonus: false });
+    onNotify('연속 달성 보너스를 고칠 수 있게 풀었어요');
   };
 
   /** ⑪ 난이도 — 바꾸기 전에 지난 12개월 결산을 지금 기준으로 고정해 둡니다(소급 금지). */
@@ -613,6 +688,38 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
     setPinCurrent('');
     setPinNew('');
     onNotify('부모 관리 PIN을 바꿨어요');
+  };
+
+  /* ---------------- 8차 4번 — 🏷 아이 프로필 · PIN 관리 (부모 프로필 화면에서 옮겨 옴) ---------------- */
+
+  const submitProfilePin = async (memberId: string) => {
+    if (profilePinSaving) return;
+    if (!/^\d{4}$/.test(profilePinDraft)) {
+      setProfilePinError('PIN은 4자리 숫자로 정해 주세요.');
+      return;
+    }
+    setProfilePinSaving(true);
+    setProfilePinError(null);
+    const result = await study.setProfilePin(memberId, profilePinDraft);
+    setProfilePinSaving(false);
+    if (!result.ok) {
+      setProfilePinError(result.error ?? 'PIN을 저장하지 못했어요.');
+      return;
+    }
+    setProfilePinEditingId(null);
+    setProfilePinDraft('');
+    onNotify('아이 프로필 PIN을 저장했어요');
+  };
+
+  const clearProfilePin = async (memberId: string) => {
+    if (profilePinSaving) return;
+    if (!window.confirm('이 프로필의 PIN을 지울까요? 지우면 PIN 없이 들어갑니다.')) return;
+    setProfilePinSaving(true);
+    setProfilePinError(null);
+    const result = await study.resetProfilePin(memberId);
+    setProfilePinSaving(false);
+    if (!result.ok) setProfilePinError(result.error ?? 'PIN을 초기화하지 못했어요.');
+    else onNotify('아이 프로필 PIN을 지웠어요');
   };
 
   /* ---------------- 🗑 프로필·계정 관리 — 7차 1·2번 ---------------- */
@@ -1332,42 +1439,80 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
                 배너·배지에도 같은 배수가 표시돼요.
               </p>
 
-              <label className="mt-2 flex items-start gap-2 rounded-xl bg-slate-50 px-2 py-1.5">
-                <input
-                  data-testid="burst-auto"
-                  type="checkbox"
-                  checked={study.appSettings.burstAuto}
-                  onChange={(event) =>
-                    void save({
-                      burstAuto: event.target.checked,
-                      // 켠 날부터만 적용 — 지난 날짜 달력에 🔥 가 소급되지 않게.
-                      burstAutoFrom: event.target.checked ? koreaTodayISO() : study.appSettings.burstAutoFrom,
-                    })
-                  }
-                  className="mt-0.5 h-4 w-4 shrink-0 accent-orange-500"
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[11px] font-extrabold text-slate-700">자동 설정 — 월말에 알아서 켜기</span>
-                  <span className="mt-0.5 block text-[9.5px] font-semibold text-slate-500">
-                    켠 날({study.appSettings.burstAutoFrom ?? today})부터, 월말까지 남은 일수가 아래 값보다 적으면{' '}
-                    {burstFactorLabel(study.appSettings.burstPercent)}예요.
+              {/* 8차 1번 — 자동 설정 `[적용]` → 입력칸·설정을 회색 잠금(disabled), 버튼은 `[수정]` */}
+              <div data-testid="burst-auto-block" className="mt-2 rounded-xl bg-slate-50 px-2 py-1.5">
+                <div className="flex items-start gap-2">
+                  <input
+                    data-testid="burst-auto"
+                    type="checkbox"
+                    checked={burstAutoDraft}
+                    disabled={burstLocked}
+                    onChange={(event) => setBurstAutoDraft(event.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-orange-500 disabled:opacity-50"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className={cx(
+                        'block text-[11px] font-extrabold',
+                        burstLocked ? 'text-slate-400' : 'text-slate-700',
+                      )}
+                    >
+                      자동 설정 — 월말에 알아서 켜기
+                    </span>
+                    <span
+                      data-testid="burst-auto-note"
+                      className={cx(
+                        'mt-0.5 block text-[9.5px] font-semibold',
+                        burstLocked ? 'text-slate-400' : 'text-slate-500',
+                      )}
+                    >
+                      {burstLocked
+                        ? settings.burstAuto
+                          ? `적용됨 · 월말까지 남은 일수가 ${settings.burstAutoDays}일보다 적으면 ${burstFactorLabel(settings.burstPercent)}예요. 고치려면 [수정]을 눌러 주세요.`
+                          : '적용됨 · 자동 설정이 꺼져 있어요. 고치려면 [수정]을 눌러 주세요.'
+                        : `켠 날(${settings.burstAutoFrom ?? today})부터, 월말까지 남은 일수가 아래 값보다 적으면 ${burstFactorLabel(settings.burstPercent)}예요.`}
+                    </span>
                   </span>
-                </span>
-                <input
-                  data-testid="burst-auto-days"
-                  type="number"
-                  min={1}
-                  max={28}
-                  value={study.appSettings.burstAutoDays}
-                  onChange={(event) => {
-                    const value = Math.round(Number(event.target.value));
-                    if (!Number.isFinite(value)) return;
-                    void save({ burstAutoDays: Math.max(1, Math.min(28, value)) });
-                  }}
-                  className="w-14 shrink-0 rounded-lg bg-white px-1.5 py-1 text-right text-[11px] font-extrabold tabular-nums text-slate-800 outline-none ring-1 ring-slate-200"
-                />
-                <span className="shrink-0 self-center text-[9.5px] font-bold text-slate-400">일 전</span>
-              </label>
+                </div>
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  <input
+                    data-testid="burst-auto-days"
+                    type="number"
+                    min={1}
+                    max={28}
+                    value={burstDaysDraft}
+                    disabled={burstLocked}
+                    onChange={(event) => setBurstDaysDraft(event.target.value)}
+                    style={burstLocked ? LOCKED_INPUT_STYLE : undefined}
+                    className={cx(
+                      'w-16 shrink-0 rounded-lg px-1.5 py-1 text-right text-[11px] font-extrabold tabular-nums outline-none ring-1 ring-slate-200 disabled:bg-slate-100',
+                      burstLocked ? 'bg-slate-100 text-slate-400' : 'bg-white text-slate-800',
+                    )}
+                  />
+                  <span
+                    className={cx(
+                      'shrink-0 text-[9.5px] font-bold',
+                      burstLocked ? 'text-slate-400' : 'text-slate-400',
+                    )}
+                  >
+                    일 전
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="burst-auto-toggle"
+                    aria-pressed={burstLocked}
+                    onClick={() => (burstLocked ? unlockBurstAuto() : void applyBurstAuto())}
+                    className={cx(
+                      'ml-auto shrink-0 rounded-lg px-2.5 py-1 text-[10.5px] font-extrabold ring-1 transition active:scale-95',
+                      burstLocked
+                        ? 'bg-white text-slate-600 ring-slate-300'
+                        : 'bg-orange-500 text-white ring-orange-500',
+                    )}
+                  >
+                    {burstLocked ? '수정' : '적용'}
+                  </button>
+                </div>
+              </div>
 
               <label className="mt-1.5 flex items-start gap-2 rounded-xl bg-slate-50 px-2 py-1.5">
                 <input
@@ -1559,37 +1704,20 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
               </p>
             </section>
 
-            {/* 6차 5번 — 부모(관리자) 메인의 `🎁 보상 뽑기 설정` 을 옵션 안으로 옮겼습니다. */}
+            {/* 8차 2번 — 위 뽑기 상자 보상 목록과 겹치던 상자 시간 설정을 없애고, 승급 알림 스위치만 바로 위로 올렸습니다.
+                (게임 시간 후보는 위 `🎁 뽑기 상자 보상 목록` 의 분 보상과 함께 맞춰집니다) */}
             <section
               data-testid="reward-settings"
               className="rounded-[22px] bg-white p-3 shadow-card ring-1 ring-slate-900/5"
             >
-              <p className="text-[12.5px] font-extrabold text-slate-900">🎁 보상 뽑기 설정</p>
-              <p className="mt-0.5 text-[10px] font-semibold leading-relaxed text-slate-500">
-                상자에서 나올 수 있는 게임 시간과, 승급 알림을 받을지 정합니다.
+              <p className="text-[12.5px] font-extrabold text-slate-900">🔔 승급 알림</p>
+              <p
+                data-testid="notify-note"
+                className="mt-0.5 text-[10px] font-semibold leading-relaxed text-slate-500"
+              >
+                큰 티어·세부 단계로 올라가면{' '}
+                <b className="font-extrabold text-indigo-600">오늘의 한마디에 올라갑니다</b>.
               </p>
-              <p className="mt-1.5 text-[10px] font-extrabold text-slate-500">상자에서 나올 수 있는 게임 시간</p>
-              <div className="mt-1 flex flex-wrap gap-1.5">
-                {[5, 10, 15, 20].map((minutes) => {
-                  const on = study.rewardSettings.pool.includes(minutes);
-                  return (
-                    <button
-                      key={minutes}
-                      type="button"
-                      data-testid={`pool-${minutes}`}
-                      aria-pressed={on}
-                      onClick={() => void togglePool(minutes)}
-                      disabled={savingRewards}
-                      className={cx(
-                        'rounded-full px-2.5 py-1 text-[10.5px] font-extrabold ring-1 transition active:scale-95 disabled:opacity-60',
-                        on ? 'bg-amber-100 text-amber-700 ring-amber-200' : 'bg-slate-50 text-slate-400 ring-slate-200',
-                      )}
-                    >
-                      +{minutes}분
-                    </button>
-                  );
-                })}
-              </div>
               <div className="mt-2 space-y-1.5">
                 <button
                   type="button"
@@ -1628,7 +1756,14 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
                     key={bonus.day}
                     className="flex items-center gap-1.5 rounded-xl bg-slate-50 px-2 py-1.5 ring-1 ring-slate-100"
                   >
-                    <span className="shrink-0 text-[10.5px] font-extrabold text-slate-600">{bonus.day}일</span>
+                    <span
+                      className={cx(
+                        'shrink-0 text-[10.5px] font-extrabold',
+                        bonusLocked ? 'text-slate-400' : 'text-slate-600',
+                      )}
+                    >
+                      {bonus.day}일
+                    </span>
                     <input
                       data-testid={`streak-input-${bonus.day}`}
                       type="number"
@@ -1636,6 +1771,7 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
                       max={10000}
                       step={10}
                       value={bonus.xp}
+                      disabled={bonusLocked}
                       onChange={(event) => {
                         const value = Number(event.target.value);
                         setBonusDraft((prev) =>
@@ -1644,22 +1780,48 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
                           ),
                         );
                       }}
-                      className="min-w-0 flex-1 rounded-lg bg-white px-1.5 py-1 text-right text-[11px] font-extrabold tabular-nums text-slate-800 outline-none ring-1 ring-slate-200"
+                      style={bonusLocked ? LOCKED_INPUT_STYLE : undefined}
+                      className={cx(
+                        'min-w-0 flex-1 rounded-lg px-1.5 py-1 text-right text-[11px] font-extrabold tabular-nums outline-none ring-1 ring-slate-200 disabled:bg-slate-100',
+                        bonusLocked ? 'bg-slate-100 text-slate-400' : 'bg-white text-slate-800',
+                      )}
                     />
-                    <span className="shrink-0 text-[9.5px] font-bold text-slate-400">XP</span>
+                    <span
+                      className={cx(
+                        'shrink-0 text-[9.5px] font-bold',
+                        bonusLocked ? 'text-slate-400' : 'text-slate-400',
+                      )}
+                    >
+                      XP
+                    </span>
                   </label>
                 ))}
               </div>
               <button
                 type="button"
                 data-testid="streak-save"
+                aria-pressed={bonusLocked}
                 disabled={busy}
-                onClick={() => void saveBonuses()}
-                className="mt-2 flex w-full items-center justify-center gap-1 rounded-xl bg-slate-900 py-2 text-[11px] font-extrabold text-white transition active:scale-[0.98] disabled:opacity-50"
+                onClick={() => (bonusLocked ? unlockBonuses() : void saveBonuses())}
+                className={cx(
+                  'mt-2 flex w-full items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-extrabold transition active:scale-[0.98] disabled:opacity-50',
+                  bonusLocked ? 'bg-white text-slate-700 ring-1 ring-slate-300' : 'bg-slate-900 text-white',
+                )}
               >
-                <CheckIcon className="h-3.5 w-3.5" strokeWidth={2.6} />
-                보너스 XP 저장
+                {bonusLocked ? (
+                  '수정'
+                ) : (
+                  <>
+                    <CheckIcon className="h-3.5 w-3.5" strokeWidth={2.6} />
+                    보너스 XP 저장
+                  </>
+                )}
               </button>
+              {bonusLocked ? (
+                <p data-testid="streak-lock-note" className="mt-1 text-[9px] font-semibold leading-relaxed text-slate-400">
+                  저장됨 · 입력칸이 잠겨 있어요. 고치려면 [수정]을 눌러 주세요.
+                </p>
+              ) : null}
               <p data-testid="streak-saved" className="mt-1 text-[9px] font-semibold leading-relaxed text-slate-400">
                 저장된 값 ·{' '}
                 {study.appSettings.streakBonuses.length === 0
@@ -1870,6 +2032,107 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
                   </p>
                 ) : null}
               </div>
+            </section>
+
+            {/* 8차 4번 — 🏷 아이 프로필 · PIN 관리 (부모 프로필 화면에서 옮겨 옴) */}
+            <section
+              data-testid="child-profile-pin-section"
+              className="rounded-[22px] bg-white p-3 shadow-card ring-1 ring-slate-900/5"
+            >
+              <p className="text-[12.5px] font-extrabold text-slate-900">🏷 아이 프로필 · PIN 관리</p>
+              <p className="mt-0.5 text-[10px] font-semibold leading-relaxed text-slate-500">
+                [프로필] 에서 아이 닉네임·학년·아이콘을 바꾸고, 여기서 4자리 PIN 을 정하거나 낱칩니다.
+                아이도 자기 PIN 으로 들어갈 수 있고, 잊으면 초기화하면 다음부터 PIN 없이 들어갑니다.
+                (가족 설정에 해시로만 저장 — 추가 SQL 없이 폰끼리 함께 씀)
+              </p>
+              <ul className="mt-1.5 space-y-1">
+                {study.children.map((child) => {
+                  const has = study.hasProfilePin(child.id);
+                  const editing = profilePinEditingId === child.id;
+                  return (
+                    <li
+                      key={child.id}
+                      data-testid={`profile-pin-row-${child.id}`}
+                      className="rounded-xl bg-slate-50 px-2 py-1.5"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span aria-hidden className="text-[14px]">{child.emoji}</span>
+                        <span className="min-w-0 flex-1 truncate text-[11px] font-extrabold text-slate-700">
+                          {child.name}
+                        </span>
+                        <span
+                          data-testid={`profile-pin-state-${child.id}`}
+                          className={cx(
+                            'shrink-0 rounded-full px-1.5 py-0.5 text-[8.5px] font-extrabold ring-1',
+                            has
+                              ? 'bg-emerald-50 text-emerald-600 ring-emerald-200/70'
+                              : 'bg-slate-100 text-slate-400 ring-slate-200',
+                          )}
+                        >
+                          {has ? 'PIN 있음' : 'PIN 없음'}
+                        </span>
+                        <button
+                          type="button"
+                          data-testid={`profile-manage-${child.id}`}
+                          onClick={() => setManageChildId(child.id)}
+                          className="shrink-0 rounded-full bg-white px-2 py-1 text-[9px] font-extrabold text-indigo-600 ring-1 ring-indigo-200 transition active:scale-95"
+                        >
+                          🏷 프로필
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`profile-pin-set-${child.id}`}
+                          onClick={() => {
+                            setProfilePinEditingId(editing ? null : child.id);
+                            setProfilePinDraft('');
+                            setProfilePinError(null);
+                          }}
+                          className="shrink-0 rounded-full bg-white px-2 py-1 text-[9px] font-extrabold text-slate-600 ring-1 ring-slate-200 transition active:scale-95"
+                        >
+                          {editing ? '취소' : has ? '바꾸기' : '정하기'}
+                        </button>
+                        {has ? (
+                          <button
+                            type="button"
+                            data-testid={`profile-pin-reset-${child.id}`}
+                            onClick={() => void clearProfilePin(child.id)}
+                            disabled={profilePinSaving}
+                            className="shrink-0 rounded-full bg-rose-50 px-2 py-1 text-[9px] font-extrabold text-rose-500 ring-1 ring-rose-100 transition active:scale-95 disabled:opacity-50"
+                          >
+                            초기화
+                          </button>
+                        ) : null}
+                      </div>
+                      {editing ? (
+                        <div className="mt-1 flex items-center gap-1">
+                          <input
+                            data-testid={`profile-pin-input-${child.id}`}
+                            value={profilePinDraft}
+                            inputMode="numeric"
+                            maxLength={4}
+                            onChange={(event) => setProfilePinDraft(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter') void submitProfilePin(child.id);
+                            }}
+                            placeholder="4자리 숫자"
+                            className="min-w-0 flex-1 rounded-lg bg-white px-2 py-1.5 text-[11.5px] font-extrabold tabular-nums text-slate-800 outline-none ring-1 ring-slate-200 placeholder:text-slate-300"
+                          />
+                          <button
+                            type="button"
+                            data-testid={`profile-pin-save-${child.id}`}
+                            onClick={() => void submitProfilePin(child.id)}
+                            disabled={profilePinSaving}
+                            className="shrink-0 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[10px] font-extrabold text-white transition active:scale-95 disabled:opacity-50"
+                          >
+                            저장
+                          </button>
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+              {profilePinError ? <p data-testid="profile-pin-error" className="mt-1 px-1 text-[10px] font-bold text-rose-500">{profilePinError}</p> : null}
             </section>
 
             {/* 7차 1·2번 — 👥 프로필·계정 관리 (학생·관리자 계정 삭제) */}
@@ -2159,6 +2422,15 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
             </div>
           </div>
         </div>
+      ) : null}
+
+      {/* 8차 4번 — 아이 프로필 창 (설정·백업 안 `🏷 프로필` 로 열림) */}
+      {manageChildId ? (
+        <ChildProfileSheet
+          memberId={manageChildId}
+          onClose={() => setManageChildId(null)}
+          onNotify={onNotify}
+        />
       ) : null}
 
       {/* ④ 프리셋 적용 확인 팝업 */}

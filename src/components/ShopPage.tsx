@@ -4,13 +4,16 @@ import { cx } from '../lib/cx';
 import { formatNoteTime } from '../lib/notes';
 import {
   SHOP_EMOJIS,
+  entryUsedAt,
   grantTaskInput,
   pointEntriesFor,
   pointEntryKindLabel,
   pointsFor,
   productTaskInput,
   productsOf,
+  purchaseHistoryFor,
   purchaseTaskInput,
+  usageHistoryFor,
   type PointEntry,
   type ShopProduct,
 } from '../lib/shop';
@@ -64,6 +67,9 @@ export function ShopPage({ onClose, onNotify, initialMemberId }: ShopPageProps) 
   const balance = viewer ? pointsFor(study.db.tasks, viewer.id) : 0;
   const entries: PointEntry[] = viewer ? pointEntriesFor(study.db.tasks, viewer.id) : [];
   const orders = entries.filter((entry) => entry.kind === 'spend');
+  /** 8차 6번 — 아이 화면 아래에 보여 줄 내 구매·사용 내역 */
+  const myPurchases: PointEntry[] = viewer ? purchaseHistoryFor(study.db.tasks, viewer.id) : [];
+  const myUsages: PointEntry[] = viewer ? usageHistoryFor(study.db.tasks, viewer.id) : [];
 
   const purchase = async () => {
     if (!buying || !viewer) return;
@@ -253,6 +259,7 @@ export function ShopPage({ onClose, onNotify, initialMemberId }: ShopPageProps) 
         </section>
 
         {tab === 'shop' ? (
+          <>
           <section data-testid="shop-products" className="rounded-[22px] bg-white p-3 shadow-card ring-1 ring-slate-900/5">
             <div className="flex items-center justify-between gap-2">
               <p className="text-[12.5px] font-extrabold text-slate-900">🧺 상품</p>
@@ -303,6 +310,89 @@ export function ShopPage({ onClose, onNotify, initialMemberId }: ShopPageProps) 
               </ul>
             )}
           </section>
+
+          {/* 8차 6번 — 아이 화면: 포인트 상점 아래에 내 구매 내역 · 사용 내역 */}
+          {!study.isParent ? (
+            <>
+              <section
+                data-testid="shop-purchase-history"
+                className="rounded-[22px] bg-white p-3 shadow-card ring-1 ring-slate-900/5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[12.5px] font-extrabold text-slate-900">🧾 내 구매 내역</p>
+                  <span className="text-[9px] font-bold text-slate-400">{myPurchases.length}건</span>
+                </div>
+                {myPurchases.length === 0 ? (
+                  <p className="mt-1.5 rounded-2xl border border-dashed border-slate-200 px-3 py-3 text-center text-[10.5px] font-semibold text-slate-400">
+                    아직 산 것이 없어요.
+                  </p>
+                ) : (
+                  <ul className="mt-1.5 space-y-1">
+                    {myPurchases.map((entry) => (
+                      <li
+                        key={entry.id}
+                        data-testid={`shop-purchase-${entry.id}`}
+                        className="flex items-center gap-2 rounded-xl bg-slate-50 px-2 py-1.5"
+                      >
+                        <span
+                          aria-hidden
+                          className={cx(
+                            'grid h-6 w-6 shrink-0 place-items-center rounded-lg text-[11px]',
+                            entry.delivered ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700',
+                          )}
+                        >
+                          {entry.delivered ? '✅' : '🕒'}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[11px] font-extrabold text-slate-700">{entry.label}</span>
+                          <span className="mt-0.5 block text-[9px] font-semibold text-slate-400">
+                            {formatNoteTime(entry.created_at)} · {Math.abs(entry.delta)}P ·{' '}
+                            {entry.delivered ? '사용 완료' : '사용 대기'}
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              <section
+                data-testid="shop-usage-history"
+                className="rounded-[22px] bg-white p-3 shadow-card ring-1 ring-slate-900/5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[12.5px] font-extrabold text-slate-900">💸 내 사용 내역</p>
+                  <span className="text-[9px] font-bold text-slate-400">{myUsages.length}건</span>
+                </div>
+                {myUsages.length === 0 ? (
+                  <p className="mt-1.5 rounded-2xl border border-dashed border-slate-200 px-3 py-3 text-center text-[10.5px] font-semibold text-slate-400">
+                    아직 사용한 것이 없어요. 부모님이 [사용 완료]를 누르면 여기에 남아요.
+                  </p>
+                ) : (
+                  <ul className="mt-1.5 space-y-1">
+                    {myUsages.map((entry) => (
+                      <li
+                        key={entry.id}
+                        data-testid={`shop-usage-${entry.id}`}
+                        className="flex items-center gap-2 rounded-xl bg-slate-50 px-2 py-1.5"
+                      >
+                        <span aria-hidden className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-emerald-100 text-[11px] text-emerald-700">
+                          ✅
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[11px] font-extrabold text-slate-700">{entry.label}</span>
+                          <span className="mt-0.5 block text-[9px] font-semibold text-slate-400">
+                            {formatNoteTime(entryUsedAt(entry))} 사용 · {Math.abs(entry.delta)}P
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </>
+          ) : null}
+          </>
         ) : null}
 
         {tab === 'manage' ? (
