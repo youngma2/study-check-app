@@ -634,11 +634,23 @@ def main() -> None:
         index = read_text(f'{LIVE}index.html')
         assets = re.findall(r'src="([^"]+\.js)"', index)
         served = ''
-        for asset in assets:
-            served += read_text(asset if asset.startswith('http') else f'{LIVE}{asset.lstrip("/").removeprefix("study-check-app/")}')
+        fetched: set[str] = set()
+        queue = [asset.lstrip('/').removeprefix('study-check-app/') for asset in assets]
+        while queue:
+            asset = queue.pop(0)
+            if asset in fetched or len(fetched) > 12:
+                continue
+            fetched.add(asset)
+            try:
+                body = read_text(f'{LIVE}{asset}')
+            except Exception:  # noqa: BLE001 — 없는 청크는 건너뜁니다.
+                continue
+            served += body
+            # 청크가 서로 import 하므로(예: main → index) 따라가며 모두 받습니다.
+            queue.extend(re.findall(r'\./([A-Za-z0-9_.-]+\.js)', body))
         tokens = {
             '버전 0.91': '0.91',
-            '공용 프리셋 줄': 'add-preset-bar',
+            '공용 프리셋 줄': 'add-preset',
             '부모 확인 체크': 'add-need-parent',
             '관리자 PIN 우회': 'child-pin-use-parent',
             '부모 화면으로': 'menu-exit-to-parent',
