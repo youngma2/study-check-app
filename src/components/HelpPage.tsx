@@ -26,6 +26,8 @@ interface HelpSection {
   id: string;
   emoji: string;
   title: string;
+  /** 목차 칩에 쓰는 짧은 이름 */
+  short: string;
   steps: string[];
   figures: Figure[];
   tip?: string;
@@ -34,6 +36,7 @@ interface HelpSection {
 const CHILD_SECTIONS: HelpSection[] = [
   {
     id: 'child-start',
+    short: '처음 시작',
     emoji: '🙋',
     title: '처음 시작 · 내 프로필 고르기',
     steps: [
@@ -52,6 +55,7 @@ const CHILD_SECTIONS: HelpSection[] = [
   },
   {
     id: 'child-add',
+    short: '공부 추가',
     emoji: '📚',
     title: '오늘 공부 추가 — 하루만 / 기본 목록',
     steps: [
@@ -76,6 +80,7 @@ const CHILD_SECTIONS: HelpSection[] = [
   },
   {
     id: 'child-check',
+    short: '체크·달력',
     emoji: '✅',
     title: '공부 체크 · 달력 · 버스트 · 연속 달성',
     steps: [
@@ -105,6 +110,7 @@ const CHILD_SECTIONS: HelpSection[] = [
   },
   {
     id: 'child-reward',
+    short: '포인트·시간',
     emoji: '🎁',
     title: '모은 포인트 · 시간 쓰기',
     steps: [
@@ -132,6 +138,7 @@ const CHILD_SECTIONS: HelpSection[] = [
 const PARENT_SECTIONS: HelpSection[] = [
   {
     id: 'parent-start',
+    short: '시작·PIN',
     emoji: '🔐',
     title: '관리자로 들어가기 · PIN',
     steps: [
@@ -150,6 +157,7 @@ const PARENT_SECTIONS: HelpSection[] = [
   },
   {
     id: 'parent-share',
+    short: '아이 기본',
     emoji: '📚',
     title: '아이와 똑같은 기본 흐름',
     steps: [
@@ -172,6 +180,7 @@ const PARENT_SECTIONS: HelpSection[] = [
   },
   {
     id: 'parent-routine',
+    short: '프리셋',
     emoji: '🗂',
     title: '프리셋 · 기본 목록 관리',
     steps: [
@@ -190,6 +199,7 @@ const PARENT_SECTIONS: HelpSection[] = [
   },
   {
     id: 'parent-timer',
+    short: '타이머',
     emoji: '⏱',
     title: '타이머 · 시간 직접 더하기/차감',
     steps: [
@@ -207,6 +217,7 @@ const PARENT_SECTIONS: HelpSection[] = [
   },
   {
     id: 'parent-shop',
+    short: '공용 상점',
     emoji: '🛒',
     title: '공용 상점 관리',
     steps: [
@@ -224,6 +235,7 @@ const PARENT_SECTIONS: HelpSection[] = [
   },
   {
     id: 'parent-options',
+    short: '버스트·백업',
     emoji: '⚙️',
     title: '버스트 · 옵션 · 백업',
     steps: [
@@ -290,7 +302,7 @@ export function HelpPage({ onClose }: HelpPageProps) {
               ❓ 도움말 · {roleLabel}
             </h1>
             <p data-testid="help-role" className="truncate text-[10px] font-semibold text-slate-500">
-              {roleLabel} · {isParent ? '관리자 기능까지 한 번에 보는 설명서' : '내 공부를 스스로 하는 방법'} · {APP_VERSION_LABEL}
+              {roleLabel} · {isParent ? '부모 확인·상점·옵션까지 한 번에' : '내 공부를 스스로 하는 방법'} · {APP_VERSION_LABEL}
             </p>
           </div>
         </div>
@@ -314,7 +326,7 @@ export function HelpPage({ onClose }: HelpPageProps) {
                 data-testid={`help-toc-${section.id}`}
                 className="rounded-full bg-slate-100 px-2 py-1 text-[9.5px] font-extrabold text-slate-600 transition active:scale-95"
               >
-                {index + 1}. {section.title.split(' ')[0]}
+                {index + 1}. {section.short}
               </a>
             ))}
           </nav>
