@@ -3,6 +3,7 @@
     VITE_SUPABASE_URL= VITE_SUPABASE_ANON_KEY= npx vite build --outDir dist-demo   # 데모(로컬 저장) 빌드
     python3 scripts/verify-batch11.py            # 정적 + 단위 + SQL + 데모(390·360)
     python3 scripts/verify-batch11.py --live     # 위 + 라이브(GitHub Pages) 읽기 검증
+    python3 scripts/verify-batch11-sw-update.py  # (4번 보조) 새 배포 때 자동 새로고침 실제 동작
 
 점검 항목(11차 1~6번)
   1  상단 좌측 헤더 버전 표기 삭제 — 맨 아래 푸터(v0.91)·옵션·도움말에만

@@ -19,7 +19,7 @@ import { APP_VERSION } from './version';
 const RELOAD_AT_KEY = 'study-check.sw-reload-at.v1';
 /** 마지막으로 새로고침한 뒤 실제로 떠 있던 앱 버전 (진단·검증용) */
 const RELOAD_VERSION_KEY = 'study-check.sw-reload-version.v1';
-const RELOAD_MIN_GAP_MS = 8000;
+const RELOAD_MIN_GAP_MS = 30000;
 
 export function setupAutoUpdate(): void {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return;
@@ -59,12 +59,13 @@ export function setupAutoUpdate(): void {
     registration.addEventListener('updatefound', () => {
       const worker = registration.installing;
       if (!worker) return;
-      worker.addEventListener('statechange', () => {
-        // 첫 설치(아직 이 페이지를 잡고 있는 워커가 없음)라면 새로고침할 필요가 없습니다.
-        if (worker.state === 'activated' && navigator.serviceWorker.controller) {
-          reloadOnce('updatefound');
-        }
-      });
+      // 새 워커는 기다리지 말고 바로 넘겨받으라고 알려 줍니다(sw.js 도 install 에서 skipWaiting).
+      try {
+        worker.postMessage({ type: 'study-check-skip-waiting' });
+      } catch {
+        /* 메시지를 못 보내도 sw.js 가 스스로 skipWaiting 합니다. */
+      }
+      // 새로고침은 아래 controllerchange 한 곳에서만 합니다(두 번 새로고침되는 일이 없게).
     });
 
     const check = () => {
