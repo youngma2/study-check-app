@@ -623,9 +623,15 @@ def main() -> None:
         served = ''
         for asset in assets:
             served += read_text(asset if asset.startswith('http') else f'{LIVE}{asset.lstrip("/").removeprefix("study-check-app/")}')
-        check('라이브 빌드에 10차 화면 포함',
-              'add-mode-routine' in served and 'holiday-name-' in served and 'open-help' in served
-              and BURST_NOTICE in served and 'v0.90' in served, f'assets {len(assets)}개')
+        tokens = {
+            '추가 창 두 탭': 'add-mode-routine',
+            '공휴일 이름': 'holiday-name-',
+            '도움말 버튼': 'open-help',
+            '버스트 안내': BURST_NOTICE,
+            '버전 0.90': '0.90',
+        }
+        missing = [label for label, token in tokens.items() if token not in served]
+        check('라이브 빌드에 10차 화면 포함', not missing, f'assets {len(assets)}개 · 없음 {missing}')
         check('라이브 도움말 그림 200', status_of(f'{LIVE}help/child-1-profile.png') == 200
               and status_of(f'{LIVE}help/parent-6-burst.png') == 200)
         check('라이브 setup.html 에 새 SQL', 'study_set_self_settings' in read_text(f'{LIVE}setup.html'))
@@ -676,6 +682,11 @@ def main() -> None:
                 page.get_by_test_id('calendar-view-month').click()
                 page.wait_for_timeout(900)
                 check('라이브: 월간 달력 넘침 없음', page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'))
+                page.get_by_label('다음 달').click()
+                page.wait_for_timeout(800)
+                live_holidays = [page.locator('[data-testid^="holiday-name-"]').nth(index).inner_text()
+                                 for index in range(page.locator('[data-testid^="holiday-name-"]').count())]
+                check('라이브: 월간 달력에 공휴일 이름', '성탄절' in live_holidays, ','.join(live_holidays))
                 page.screenshot(path=str(SHOTS / 'live-month.png'))
                 browser.close()
 
