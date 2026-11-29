@@ -255,8 +255,26 @@ def main() -> None:
             check('6 고정 기본 목록은 옵션에서 관리한다는 안내',
                   '공부 목록' in page.get_by_test_id('add-once-notice').inner_text())
             page.screenshot(path=str(SHOTS / '01-child-add-notice.png'), full_page=True)
-            page.keyboard.press('Escape')
-            page.wait_for_timeout(400)
+
+            # 6) 안내대로 '선택한 날 하루에만' 들어가는지 실제로 저장해 확인합니다.
+            page.get_by_placeholder('예) 문제집과 오답 노트').fill('5차 검증 공부')
+            page.get_by_test_id('save-task').click()
+            page.wait_for_timeout(1200)
+            today_text = page.inner_text('body')
+            check('6 저장하면 그 날 목록에 들어감', '5차 검증 공부' in today_text,
+                  page.get_by_test_id('add-once-notice').count() and 'notice 남음' or '')
+            WEEK = ['월', '화', '수', '목', '금', '토', '일']
+            today_date = datetime.now(KST).date()
+            # 같은 주 안에서 오늘이 아닌 날(주 시작 월요일, 오늘이 월요일이면 화요일)로 옮겨 확인합니다.
+            same_week_day = today_date - timedelta(days=today_date.weekday())
+            if same_week_day == today_date:
+                same_week_day = today_date + timedelta(days=1)
+            page.get_by_label(f'{same_week_day.month}월 {same_week_day.day}일 {WEEK[same_week_day.weekday()]}요일').click()
+            page.wait_for_timeout(600)
+            check('6 다른 날에는 안 보임(1회성)', '5차 검증 공부' not in page.inner_text('body'))
+            page.get_by_label(f'{today_date.month}월 {today_date.day}일 {WEEK[today_date.weekday()]}요일').click()
+            page.wait_for_timeout(600)
+            check('6 오늘로 돌아오면 다시 보임', '5차 검증 공부' in page.inner_text('body'))
 
             check('아이 화면 가로 넘침 없음',
                   page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'))
