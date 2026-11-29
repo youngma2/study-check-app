@@ -49,10 +49,16 @@ export function buildBackup(input: {
   };
 }
 
-/** 백업 파일 이름 — study-check-백업-2026-11-29.json (한국 날짜 기준) */
+/**
+ * 백업 파일 이름 — study-check-백업-2026-11-29-143012.json
+ * 6차 4번: 날짜 뒤에 **한국 시간 시분초**를 붙여, 같은 날 여러 번 백업해도 앞 파일을 덮어쓰지 않습니다.
+ */
 export function backupFileName(now: Date = new Date()): string {
-  const stamp = koreaISODateOf(now.toISOString()) ?? now.toISOString().slice(0, 10);
-  return `study-check-백업-${stamp}.json`;
+  const kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const day = koreaISODateOf(now.toISOString()) ?? `${kst.getUTCFullYear()}-${pad(kst.getUTCMonth() + 1)}-${pad(kst.getUTCDate())}`;
+  const time = `${pad(kst.getUTCHours())}${pad(kst.getUTCMinutes())}${pad(kst.getUTCSeconds())}`;
+  return `study-check-백업-${day}-${time}.json`;
 }
 
 /** 내려받은 파일을 읽어 안전한 모양으로 맞춥니다. 잘못된 파일이면 null. */

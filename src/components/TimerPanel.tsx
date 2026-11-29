@@ -12,9 +12,11 @@ import { ArrowLeftIcon } from './icons';
 /**
  * ⏱ 뽑기 시간 사용 — 부모 관리 PIN 안에서만
  *
- * ① ⏱ 시간 타이머   — 뽑기로 받은 시간에서 원하는 분을 빼고 바로 카운트다운을 돌립니다.
- * ② ⏳ 시간만 차감  — 타이머 없이 시간만 바로 뺍니다(사유를 함께 남깁니다).
+ * ① 🕒 타이머   — 뽑기로 받은 시간에서 원하는 분을 빼고 바로 카운트다운을 돌립니다.
+ * ② ➖ 시간 직접 차감  — 타이머 없이 시간만 바로 뺍니다(사유를 함께 남깁니다).
  * ③ 📜 시간 사용 로그 — 언제·누가·몇 분을·어떻게(타이머/직접 차감, 사유) 썼는지 전부 보여 줍니다.
+ * ④ ➕ 시간 직접 추가 — 뽑기 상자 말고 부모가 직접 시간을 더합니다.
+ * 6차 6·7번: 세 곳(추가·차감·타이머) 모두 `+5분` · `+10분` · `+1시간` + `[초기화]` 로 통일했습니다.
  */
 
 interface TimerPanelProps {
@@ -36,6 +38,57 @@ function addMinutesTo(value: string, delta: number): string {
   const current = Number(value);
   const base = Number.isFinite(current) ? Math.max(0, current) : 0;
   return String(Math.min(600, Math.round(base) + delta));
+}
+
+/**
+ * 6차 6번 — `+5분` · `+10분` · `+1시간` 누적 버튼과 바로 옆 `[초기화](0으로 리셋)`.
+ * 시간 직접 추가 · 시간 직접 차감 · 타이머 세 곳이 같은 모양을 씁니다.
+ */
+const QUICK_TONES = {
+  indigo: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
+  emerald: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  amber: 'bg-amber-50 text-amber-700 ring-amber-200',
+} as const;
+
+function QuickStepRow({
+  prefix,
+  tone,
+  onAdd,
+  onReset,
+}: {
+  prefix: string;
+  tone: keyof typeof QUICK_TONES;
+  onAdd: (minutes: number) => void;
+  onReset: () => void;
+}) {
+  return (
+    <div data-testid={prefix} className="mt-2 flex gap-1.5">
+      {QUICK_STEPS.map((step) => (
+        <button
+          key={step.label}
+          type="button"
+          data-testid={`${prefix}-${step.minutes}`}
+          onClick={() => onAdd(step.minutes)}
+          className={cx(
+            'flex-1 rounded-xl py-1.5 text-[10.5px] font-extrabold ring-1 transition active:scale-95',
+            QUICK_TONES[tone],
+          )}
+        >
+          {step.label}
+        </button>
+      ))}
+      <button
+        type="button"
+        data-testid={`${prefix}-reset`}
+        aria-label="입력값을 0으로 초기화"
+        title="입력값을 0으로 초기화"
+        onClick={onReset}
+        className="shrink-0 rounded-xl bg-slate-100 px-2 py-1.5 text-[10.5px] font-extrabold text-slate-500 ring-1 ring-slate-200 transition active:scale-95"
+      >
+        초기화
+      </button>
+    </div>
+  );
 }
 
 export function TimerPanel({ onClose, onNotify }: TimerPanelProps) {
@@ -281,61 +334,44 @@ export function TimerPanel({ onClose, onNotify }: TimerPanelProps) {
           ) : null}
         </section>
 
-        {/* ① ⏱ 타이머로 쓰기 */}
+        {/* ① 🕒 타이머로 쓰기 (6차 7번 — 제목·아이콘 통일) */}
         <section className="rounded-[22px] bg-white p-3 shadow-card ring-1 ring-slate-900/5">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[12px] font-extrabold text-slate-900">⏱ 시간 타이머</p>
+            <p className="text-[12px] font-extrabold text-slate-900">🕒 타이머</p>
             <span className="text-[9px] font-bold text-slate-400">카운트다운으로 쓰기</span>
           </div>
           <p className="mt-0.5 text-[10px] font-semibold leading-relaxed text-slate-500">
             [사용 시작] 을 누르면 그만큼 시간이 빠지고 바로 타이머가 돌아요.
           </p>
 
-          {remaining > 0 ? (
-            <>
-              <div className="mt-2 flex gap-1.5">
-                {[5, 10, 15, 20].map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    data-testid={`timer-quick-${value}`}
-                    disabled={value > remaining}
-                    onClick={() => setMinutes(String(value))}
-                    className={cx(
-                      'flex-1 rounded-xl py-1.5 text-[10.5px] font-extrabold ring-1 transition active:scale-95 disabled:opacity-40',
-                      Number(minutes) === value
-                        ? 'bg-indigo-50 text-indigo-700 ring-indigo-200'
-                        : 'bg-white text-slate-500 ring-slate-200',
-                    )}
-                  >
-                    {value}분
-                  </button>
-                ))}
-              </div>
+          <QuickStepRow
+            prefix="timer-quick"
+            tone="indigo"
+            onAdd={(delta) => setMinutes((prev) => addMinutesTo(prev, delta))}
+            onReset={() => setMinutes('0')}
+          />
 
-              <div className="mt-2 flex items-center gap-1.5">
-                <input
-                  data-testid="timer-minutes"
-                  type="number"
-                  min={1}
-                  max={Math.max(1, remaining)}
-                  value={minutes}
-                  onChange={(event) => setMinutes(event.target.value)}
-                  className="w-20 shrink-0 rounded-xl bg-slate-50 px-2 py-2 text-right text-[13px] font-extrabold tabular-nums text-slate-800 outline-none ring-1 ring-slate-200 focus:ring-indigo-300"
-                />
-                <span className="shrink-0 text-[11px] font-extrabold text-slate-400">분</span>
-                <button
-                  type="button"
-                  data-testid="timer-start"
-                  disabled={busy || Boolean(running)}
-                  onClick={() => void start()}
-                  className="ml-auto flex-1 rounded-2xl bg-indigo-600 py-2.5 text-[12px] font-extrabold text-white shadow-lg shadow-indigo-500/25 transition active:scale-[0.98] disabled:opacity-50"
-                >
-                  {busy ? '시작하는 중…' : running ? '이미 돌고 있어요' : '사용 시작'}
-                </button>
-              </div>
-            </>
-          ) : null}
+          <div className="mt-2 flex items-center gap-1.5">
+            <input
+              data-testid="timer-minutes"
+              type="number"
+              min={0}
+              max={Math.max(1, remaining)}
+              value={minutes}
+              onChange={(event) => setMinutes(event.target.value)}
+              className="w-20 shrink-0 rounded-xl bg-slate-50 px-2 py-2 text-right text-[13px] font-extrabold tabular-nums text-slate-800 outline-none ring-1 ring-slate-200 focus:ring-indigo-300"
+            />
+            <span className="shrink-0 text-[11px] font-extrabold text-slate-400">분</span>
+            <button
+              type="button"
+              data-testid="timer-start"
+              disabled={busy || Boolean(running) || remaining <= 0}
+              onClick={() => void start()}
+              className="ml-auto flex-1 rounded-2xl bg-indigo-600 py-2.5 text-[12px] font-extrabold text-white shadow-lg shadow-indigo-500/25 transition active:scale-[0.98] disabled:opacity-50"
+            >
+              {busy ? '시작하는 중…' : running ? '이미 돌고 있어요' : '사용 시작'}
+            </button>
+          </div>
 
           {error ? (
             <p data-testid="timer-error" className="mt-1.5 text-[10px] font-bold text-rose-500">
@@ -344,13 +380,13 @@ export function TimerPanel({ onClose, onNotify }: TimerPanelProps) {
           ) : null}
         </section>
 
-        {/* ④ ➕ 직접 시간 추가 (4차 8·12번 — 시간만 차감 바로 위) */}
+        {/* ④ ➕ 시간 직접 추가 (4차 8·12번 — 시간 직접 차감 바로 위 · 6차 7번 제목 통일) */}
         <section
           data-testid="direct-grant"
           className="rounded-[22px] bg-white p-3 shadow-card ring-1 ring-emerald-200/70"
         >
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[12px] font-extrabold text-slate-900">➕ 직접 시간 추가</p>
+            <p className="text-[12px] font-extrabold text-slate-900">➕ 시간 직접 추가</p>
             <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-700 ring-1 ring-emerald-200/70">
               분 단위로 바로 적립
             </span>
@@ -359,19 +395,12 @@ export function TimerPanel({ onClose, onNotify }: TimerPanelProps) {
             뽑기 상자 말고도 부모가 시간을 더해 줄 수 있어요. 사유와 함께 남기면 아래 내역에 <b className="font-extrabold text-emerald-700">+N분</b> 으로 쌓여요.
           </p>
 
-          <div data-testid="grant-quick" className="mt-2 flex gap-1.5">
-            {QUICK_STEPS.map((step) => (
-              <button
-                key={step.label}
-                type="button"
-                data-testid={`grant-quick-${step.minutes}`}
-                onClick={() => setGrantMinutes((prev) => addMinutesTo(prev, step.minutes))}
-                className="flex-1 rounded-xl bg-emerald-50 py-1.5 text-[10.5px] font-extrabold text-emerald-700 ring-1 ring-emerald-200 transition active:scale-95"
-              >
-                {step.label}
-              </button>
-            ))}
-          </div>
+          <QuickStepRow
+            prefix="grant-quick"
+            tone="emerald"
+            onAdd={(delta) => setGrantMinutes((prev) => addMinutesTo(prev, delta))}
+            onReset={() => setGrantMinutes('0')}
+          />
 
           <div className="mt-2 flex gap-1.5">
             <input
@@ -415,13 +444,13 @@ export function TimerPanel({ onClose, onNotify }: TimerPanelProps) {
           ) : null}
         </section>
 
-        {/* ② ⏳ 시간만 바로 차감 (타이머 없이) */}
+        {/* ② ➖ 시간 직접 차감 (타이머 없이) — 6차 7번: 제목을 `시간 직접 차감` 으로 */}
         <section
           data-testid="direct-deduct"
           className="rounded-[22px] bg-white p-3 shadow-card ring-1 ring-amber-200/70"
         >
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[12px] font-extrabold text-slate-900">⏳ 시간만 차감</p>
+            <p className="text-[12px] font-extrabold text-slate-900">➖ 시간 직접 차감</p>
             <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-700 ring-1 ring-amber-200/70">
               타이머 없이 바로
             </span>
@@ -430,19 +459,12 @@ export function TimerPanel({ onClose, onNotify }: TimerPanelProps) {
             타이머를 돌리지 않고 시간만 바로 뺍니다. 누가·몇 분·무슨 사유로 뺐는지 아래 내역에 남아요.
           </p>
 
-          <div data-testid="deduct-quick" className="mt-2 flex gap-1.5">
-            {QUICK_STEPS.map((step) => (
-              <button
-                key={step.label}
-                type="button"
-                data-testid={`deduct-quick-${step.minutes}`}
-                onClick={() => setDirectMinutes((prev) => addMinutesTo(prev, step.minutes))}
-                className="flex-1 rounded-xl bg-amber-50 py-1.5 text-[10.5px] font-extrabold text-amber-700 ring-1 ring-amber-200 transition active:scale-95"
-              >
-                {step.label}
-              </button>
-            ))}
-          </div>
+          <QuickStepRow
+            prefix="deduct-quick"
+            tone="amber"
+            onAdd={(delta) => setDirectMinutes((prev) => addMinutesTo(prev, delta))}
+            onReset={() => setDirectMinutes('0')}
+          />
 
           <div className="mt-2 flex gap-1.5">
             <input
@@ -476,7 +498,7 @@ export function TimerPanel({ onClose, onNotify }: TimerPanelProps) {
             onClick={() => void deductOnly()}
             className="mt-2 w-full rounded-2xl bg-amber-500 py-2.5 text-[12px] font-extrabold text-white shadow-lg shadow-amber-500/25 transition active:scale-[0.98] disabled:opacity-50"
           >
-            {directBusy ? '차감하는 중…' : directError ? '다시 차감' : '시간만 차감하기'}
+            {directBusy ? '차감하는 중…' : directError ? '다시 차감' : '시간 직접 차감하기'}
           </button>
 
           {directError ? (
@@ -515,7 +537,7 @@ export function TimerPanel({ onClose, onNotify }: TimerPanelProps) {
                           : 'bg-indigo-100 text-indigo-700',
                     )}
                   >
-                    {usage.mode === 'grant' ? '➕' : usage.mode === 'direct' ? '⏳' : '⏱'}
+                    {usage.mode === 'grant' ? '➕' : usage.mode === 'direct' ? '➖' : '🕒'}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[11px] font-extrabold text-slate-700">
@@ -545,8 +567,8 @@ export function TimerPanel({ onClose, onNotify }: TimerPanelProps) {
         </section>
 
         <p className="px-1 pt-1 text-[9px] font-semibold leading-relaxed text-slate-400">
-          · [사용 시작] 은 타이머를 돌리고, [시간만 차감하기] 는 타이머 없이 바로 뺍니다. [＋ 시간 추가하기] 는 반대로 시간을 더합니다.
-          <br />· +5분 · +10분 · +1시간 버튼은 누를 때마다 입력한 분에 더해져요(직접 고쳐도 됩니다).
+          · [사용 시작] 은 타이머를 돌리고, [시간 직접 차감하기] 는 타이머 없이 바로 뺍니다. [＋ 시간 추가하기] 는 반대로 시간을 더합니다.
+          <br />· +5분 · +10분 · +1시간 버튼은 누를 때마다 입력한 분에 더해지고, [초기화] 는 입력값을 0으로 되돌려요(직접 고쳐도 됩니다).
           <br />· 시간이 다 되면 화면 알림·진동·효과음으로 알려 줘요(폰 알림을 켜 두면 알림도 와요).
           <br />· 일시 멈춤·재개·끝내기는 부모만 할 수 있고, 새로고침해도 이어집니다.
         </p>

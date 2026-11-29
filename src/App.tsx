@@ -154,10 +154,12 @@ export default function App() {
   const [dashboardOpen, setDashboardOpen] = useState(false);
   /** ⚙️ 부모 전용 옵션(기본 공부 목록·버스트 타임·연속 보너스) */
   const [optionsOpen, setOptionsOpen] = useState(false);
-  /** 🛒 포인트 상점 */
+  /** 🛒 포인트 상점 — 어느 아이 보관함을 먼저 볼지(6차 2번: 아이 목록 구분선 버튼에서 열 때) */
   const [shopOpen, setShopOpen] = useState(false);
+  const [shopForMemberId, setShopForMemberId] = useState<string | null>(null);
   /** 🎒 인벤토리(보관함) */
   const [inventoryOpen, setInventoryOpen] = useState(false);
+  const [inventoryForMemberId, setInventoryForMemberId] = useState<string | null>(null);
   /** 🏷 아이 전용 프로필 창 (4차 2·5번) — 열려 있으면 그 아이 id */
   const [childProfileId, setChildProfileId] = useState<string | null>(null);
   /** ⏱ 부모 전용 시간 타이머 */
@@ -964,77 +966,27 @@ export default function App() {
         {/* 📊 엄마·아빠 전용 — 이번 주 간단 요약(누르면 상세 대시보드). 아이 화면에는 없습니다. */}
         {isParent ? <ParentWeekSummary onOpen={() => setDashboardOpen(true)} /> : null}
 
-        {/* ⚙️ 엄마·아빠 전용 도구 — 시간 타이머 · 옵션 · 포인트 상점 */}
+        {/* ⚙️ 엄마·아빠 전용 도구 — 시간 타이머 · 옵션
+            (6차 2번: 포인트 상점·보관함은 아래 아이 목록 구분선 우측으로 옮겨 중복 버튼을 줄였습니다) */}
         {isParent ? (
-          <div className="mt-2.5 grid grid-cols-4 gap-1.5">
+          <div className="mt-2.5 grid grid-cols-2 gap-1.5">
             <button
               type="button"
               data-testid="open-timer"
               onClick={() => setTimerOpen(true)}
-              className="flex flex-col items-start gap-0.5 rounded-2xl bg-white px-2 py-2 text-left shadow-card ring-1 ring-slate-900/5 transition active:scale-[0.98]"
+              className="flex flex-col items-start gap-0.5 rounded-2xl bg-white px-2.5 py-2 text-left shadow-card ring-1 ring-slate-900/5 transition active:scale-[0.98]"
             >
-              <span className="text-[11px] font-extrabold text-slate-800">⏱ 시간 타이머</span>
+              <span className="text-[11px] font-extrabold text-slate-800">🕒 타이머</span>
               <span className="text-[8.5px] font-bold text-slate-400">뽑기 시간 쓰기</span>
             </button>
             <button
               type="button"
               data-testid="open-options"
               onClick={() => setOptionsOpen(true)}
-              className="flex flex-col items-start gap-0.5 rounded-2xl bg-white px-2 py-2 text-left shadow-card ring-1 ring-slate-900/5 transition active:scale-[0.98]"
+              className="flex flex-col items-start gap-0.5 rounded-2xl bg-white px-2.5 py-2 text-left shadow-card ring-1 ring-slate-900/5 transition active:scale-[0.98]"
             >
               <span className="text-[11px] font-extrabold text-slate-800">⚙️ 옵션</span>
-              <span className="text-[8.5px] font-bold text-slate-400">공부 목록 · 이벤트</span>
-            </button>
-            <button
-              type="button"
-              data-testid="open-shop"
-              onClick={() => setShopOpen(true)}
-              className="flex flex-col items-start gap-0.5 rounded-2xl bg-white px-2 py-2 text-left shadow-card ring-1 ring-slate-900/5 transition active:scale-[0.98]"
-            >
-              <span className="text-[11px] font-extrabold text-slate-800">🛒 상점</span>
-              <span className="text-[8.5px] font-bold text-slate-400">상품 · 구매·사용 내역</span>
-            </button>
-            <button
-              type="button"
-              data-testid="open-inventory"
-              onClick={() => setInventoryOpen(true)}
-              className="flex flex-col items-start gap-0.5 rounded-2xl bg-white px-2 py-2 text-left shadow-card ring-1 ring-slate-900/5 transition active:scale-[0.98]"
-            >
-              <span className="text-[11px] font-extrabold text-slate-800">🎒 보관함</span>
-              <span className="text-[8.5px] font-bold text-slate-400">P · 시간 · 상품</span>
-            </button>
-          </div>
-        ) : null}
-
-        {/* 🛒 아이 화면 — 내 포인트와 상점 */}
-        {!isParent ? (
-          <div className="mt-2.5 space-y-1.5">
-            <button
-              type="button"
-              data-testid="open-shop-child"
-              onClick={() => setShopOpen(true)}
-              className="flex w-full items-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 px-3 py-2.5 text-left text-white shadow-lg shadow-emerald-500/25 transition active:scale-[0.99]"
-            >
-              <span aria-hidden className="text-[16px]">🛒</span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[11.5px] font-extrabold">포인트 상점</span>
-                <span className="block text-[9px] font-bold text-white/75">모은 P 로 물건을 사요</span>
-              </span>
-              <span data-testid="child-points-chip" className="shrink-0 rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-extrabold tabular-nums">
-                {pointsFor(study.db.tasks, currentMember.id)}P
-              </span>
-            </button>
-            <button
-              type="button"
-              data-testid="open-inventory-child"
-              onClick={() => setInventoryOpen(true)}
-              className="flex w-full items-center gap-2 rounded-2xl bg-white px-3 py-2 text-left shadow-card ring-1 ring-slate-900/5 transition active:scale-[0.99]"
-            >
-              <span aria-hidden className="text-[15px]">🎒</span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[11px] font-extrabold text-slate-800">내 보관함</span>
-                <span className="block text-[9px] font-bold text-slate-400">모은 P · 뽑은 시간 · 산 상품</span>
-              </span>
+              <span className="text-[8.5px] font-bold text-slate-400">공부 목록 · 이벤트 · 보상</span>
             </button>
           </div>
         ) : null}
@@ -1104,6 +1056,15 @@ export default function App() {
               onCopy={openCopyForTask}
               onRequestCheck={handleRequestCheck}
               onApprove={handleApprove}
+              onOpenShop={() => {
+                setShopForMemberId(member.id);
+                setShopOpen(true);
+              }}
+              onOpenInventory={() => {
+                setInventoryForMemberId(member.id);
+                setInventoryOpen(true);
+              }}
+              shopPoints={!isParent && member.id === currentMember.id ? pointsFor(study.db.tasks, member.id) : null}
             />
           ))}
 
@@ -1230,8 +1191,26 @@ export default function App() {
         <OptionsPage onClose={() => setOptionsOpen(false)} onNotify={notify} />
       ) : null}
       {isParent && timerOpen ? <TimerPanel onClose={() => setTimerOpen(false)} onNotify={notify} /> : null}
-      {shopOpen ? <ShopPage onClose={() => setShopOpen(false)} onNotify={notify} /> : null}
-      {inventoryOpen ? <InventoryPage onClose={() => setInventoryOpen(false)} onNotify={notify} /> : null}
+      {shopOpen ? (
+        <ShopPage
+          initialMemberId={shopForMemberId ?? undefined}
+          onClose={() => {
+            setShopOpen(false);
+            setShopForMemberId(null);
+          }}
+          onNotify={notify}
+        />
+      ) : null}
+      {inventoryOpen ? (
+        <InventoryPage
+          initialMemberId={inventoryForMemberId ?? undefined}
+          onClose={() => {
+            setInventoryOpen(false);
+            setInventoryForMemberId(null);
+          }}
+          onNotify={notify}
+        />
+      ) : null}
       {childProfileId ? (
         <ChildProfileSheet memberId={childProfileId} onClose={() => setChildProfileId(null)} onNotify={notify} />
       ) : null}

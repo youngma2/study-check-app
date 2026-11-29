@@ -62,6 +62,27 @@ const RECOVERY_QUESTION_PRESETS = [
   '어릴 적 가장 친했던 친구 이름은?',
 ] as const;
 
+/** 켜기·끄기 스위치 (6차 5번: 보상 뽑기 설정과 함께 옵션으로 옮김) */
+function RewardSwitch({ on }: { on: boolean }) {
+  return (
+    <span
+      aria-hidden
+      style={{ height: 18, width: 32 }}
+      className={cx(
+        'relative inline-flex shrink-0 items-center rounded-full transition',
+        on ? 'bg-emerald-500' : 'bg-slate-300',
+      )}
+    >
+      <span
+        className={cx(
+          'absolute h-3.5 w-3.5 rounded-full bg-white shadow transition-all',
+          on ? 'left-[16px]' : 'left-[2px]',
+        )}
+      />
+    </span>
+  );
+}
+
 function itemsFromHistory(tasks: Task[], memberId: string, weekday: number): RoutineItem[] {
   const today = koreaTodayISO();
   const mine = tasks.filter(
@@ -158,6 +179,9 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
   const [restoreTarget, setRestoreTarget] = useState<BackupFile | null>(null);
   const [restoreBusy, setRestoreBusy] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
+  /** 6차 5번 — 보상 뽑기 설정 저장 상태 */
+  const [savingRewards, setSavingRewards] = useState(false);
+  const [rewardError, setRewardError] = useState<string | null>(null);
 
   useEffect(() => {
     setBonusDraft(study.appSettings.streakBonuses);
@@ -478,6 +502,33 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
     setBoxDraft(next);
     await saveBoxRewards(next, `뽑기 상자 보상에 ${value}${boxKind === 'points' ? 'P' : '분'}을 추가했어요`);
     setBoxValue('10');
+  };
+
+  /* ---------------- 6차 5번 — 🎁 보상 뽑기 설정 (부모 메인에서 옮겨 옴) ---------------- */
+
+  /** 상자에서 나올 수 있는 게임 시간 후보 — 하나는 남겨 둡니다. */
+  const togglePool = async (minutes: number) => {
+    const pool = study.rewardSettings.pool;
+    const nextPool = pool.includes(minutes)
+      ? pool.filter((value) => value !== minutes)
+      : [...pool, minutes].sort((a, b) => a - b);
+    if (nextPool.length === 0) {
+      setRewardError('보상은 한 가지 이상 남겨 주세요.');
+      return;
+    }
+    setSavingRewards(true);
+    setRewardError(null);
+    const result = await study.saveRewardSettings({ pool: nextPool });
+    setSavingRewards(false);
+    if (!result.ok) setRewardError(result.error ?? '설정을 저장하지 못했어요');
+  };
+
+  const toggleNotify = async (key: 'notify_box' | 'notify_step') => {
+    setSavingRewards(true);
+    setRewardError(null);
+    const result = await study.saveRewardSettings({ [key]: !study.rewardSettings[key] });
+    setSavingRewards(false);
+    if (!result.ok) setRewardError(result.error ?? '설정을 저장하지 못했어요');
   };
 
   const saveBonuses = async () => {
@@ -1479,6 +1530,62 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
               </p>
             </section>
 
+            {/* 6차 5번 — 부모(관리자) 메인의 `🎁 보상 뽑기 설정` 을 옵션 안으로 옮겼습니다. */}
+            <section
+              data-testid="reward-settings"
+              className="rounded-[22px] bg-white p-3 shadow-card ring-1 ring-slate-900/5"
+            >
+              <p className="text-[12.5px] font-extrabold text-slate-900">🎁 보상 뽑기 설정</p>
+              <p className="mt-0.5 text-[10px] font-semibold leading-relaxed text-slate-500">
+                상자에서 나올 수 있는 게임 시간과, 승급 알림을 받을지 정합니다.
+              </p>
+              <p className="mt-1.5 text-[10px] font-extrabold text-slate-500">상자에서 나올 수 있는 게임 시간</p>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {[5, 10, 15, 20].map((minutes) => {
+                  const on = study.rewardSettings.pool.includes(minutes);
+                  return (
+                    <button
+                      key={minutes}
+                      type="button"
+                      data-testid={`pool-${minutes}`}
+                      aria-pressed={on}
+                      onClick={() => void togglePool(minutes)}
+                      disabled={savingRewards}
+                      className={cx(
+                        'rounded-full px-2.5 py-1 text-[10.5px] font-extrabold ring-1 transition active:scale-95 disabled:opacity-60',
+                        on ? 'bg-amber-100 text-amber-700 ring-amber-200' : 'bg-slate-50 text-slate-400 ring-slate-200',
+                      )}
+                    >
+                      +{minutes}분
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-2 space-y-1.5">
+                <button
+                  type="button"
+                  data-testid="notify-box"
+                  onClick={() => void toggleNotify('notify_box')}
+                  disabled={savingRewards}
+                  className="flex w-full items-center justify-between gap-2 text-left"
+                >
+                  <span className="text-[10.5px] font-bold text-slate-600">큰 티어 승급 알림 (뽑기 상자)</span>
+                  <RewardSwitch on={study.rewardSettings.notify_box} />
+                </button>
+                <button
+                  type="button"
+                  data-testid="notify-step"
+                  onClick={() => void toggleNotify('notify_step')}
+                  disabled={savingRewards}
+                  className="flex w-full items-center justify-between gap-2 text-left"
+                >
+                  <span className="text-[10.5px] font-bold text-slate-600">세부 단계 승급 알림</span>
+                  <RewardSwitch on={study.rewardSettings.notify_step} />
+                </button>
+              </div>
+              {rewardError ? <p className="mt-1 text-[10px] font-bold text-rose-500">{rewardError}</p> : null}
+            </section>
+
             <section className="rounded-[22px] bg-white p-3 shadow-card ring-1 ring-slate-900/5">
               <p className="text-[12.5px] font-extrabold text-slate-900">⑤ 연속 달성 보너스 XP</p>
               <p className="mt-0.5 text-[10px] font-semibold leading-relaxed text-slate-500">
@@ -1760,6 +1867,10 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
                   <br />
                   <b data-testid="backup-filename" className="font-extrabold text-sky-900">{backupFileName()}</b>
                   {' '}이름으로 저장돼요.
+                </p>
+                <p className="mt-0.5 text-[9px] font-semibold leading-relaxed text-sky-700/80">
+                  파일 이름에 날짜와 <b className="font-extrabold">시분초</b>가 함께 들어가서, 같은 날 여러 번 백업해도
+                  앞 파일을 덮어쓰지 않아요.
                 </p>
                 <p className="mt-0.5 text-[9px] font-semibold leading-relaxed text-sky-700/80">
                   크롬은 내려받기 알림의 [저장] 으로 확인할 수 있고, 파일 앱에서 `내 파일 → 다운로드` 를 열면 보여요.

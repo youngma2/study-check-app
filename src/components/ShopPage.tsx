@@ -32,20 +32,26 @@ import { ArrowLeftIcon, CheckIcon, PencilIcon, PlusIcon, TrashIcon } from './ico
 interface ShopPageProps {
   onClose: () => void;
   onNotify: (message: string) => void;
+  /** 6차 2번 — 부모가 목록 구분선의 `상점` 을 누른 아이를 먼저 보여 줍니다. */
+  initialMemberId?: string;
 }
 
 function emptyDraft() {
   return { id: '', emoji: SHOP_EMOJIS[0] as string, name: '', desc: '', price: '100' };
 }
 
-export function ShopPage({ onClose, onNotify }: ShopPageProps) {
+export function ShopPage({ onClose, onNotify, initialMemberId }: ShopPageProps) {
   const study = useStudy();
   useOverlayBack(true, onClose);
 
   const products = useMemo(() => productsOf(study.db.tasks), [study.db.tasks]);
   const [tab, setTab] = useState<'shop' | 'manage' | 'orders'>(study.isParent ? 'manage' : 'shop');
   const [childId, setChildId] = useState<string>(
-    study.isParent ? study.children[0]?.id ?? '' : study.currentMember.id,
+    study.isParent
+      ? (initialMemberId && study.children.some((member) => member.id === initialMemberId)
+          ? initialMemberId
+          : study.children[0]?.id ?? '')
+      : study.currentMember.id,
   );
   const [draft, setDraft] = useState(emptyDraft());
   const [buying, setBuying] = useState<ShopProduct | null>(null);

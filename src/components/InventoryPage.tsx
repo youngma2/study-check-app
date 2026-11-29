@@ -26,14 +26,20 @@ import { ArrowLeftIcon, TrashIcon } from './icons';
 interface InventoryPageProps {
   onClose: () => void;
   onNotify: (message: string) => void;
+  /** 6차 2번 — 부모가 목록 구분선의 `보관함` 을 누른 아이를 먼저 보여 줍니다. */
+  initialMemberId?: string;
 }
 
-export function InventoryPage({ onClose, onNotify }: InventoryPageProps) {
+export function InventoryPage({ onClose, onNotify, initialMemberId }: InventoryPageProps) {
   const study = useStudy();
   useOverlayBack(true, onClose);
 
   const [childId, setChildId] = useState<string>(
-    study.isParent ? study.children[0]?.id ?? '' : study.currentMember.id,
+    study.isParent
+      ? (initialMemberId && study.children.some((member) => member.id === initialMemberId)
+          ? initialMemberId
+          : study.children[0]?.id ?? '')
+      : study.currentMember.id,
   );
   const [busy, setBusy] = useState(false);
   /** 5번 — 뽑기 상자 내역: 기본 3개, [자세히]로 나머지 */
@@ -100,7 +106,7 @@ export function InventoryPage({ onClose, onNotify }: InventoryPageProps) {
         at: usage.at,
         minutes: usage.minutes,
         kind: 'out' as const,
-        label: usage.mode === 'timer' ? '⏱ 타이머로 사용' : '⏳ 바로 차감',
+        label: usage.mode === 'timer' ? '🕒 타이머로 사용' : '➖ 시간 직접 차감',
         detail: usage.reason ?? '',
       })),
       // 4차 8번 — 부모가 직접 더한 시간도 +N분 으로 함께 보여 줍니다.

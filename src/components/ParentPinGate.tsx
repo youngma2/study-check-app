@@ -44,7 +44,9 @@ export function ParentPinGate({ familyName, mode, targetName, children, onSubmit
   const [recoverAgain, setRecoverAgain] = useState('');
   const [recoverBusy, setRecoverBusy] = useState(false);
   const [recoverError, setRecoverError] = useState<string | null>(null);
-  const canRecover = mode === 'unlock' && Boolean(onRecover) && Boolean(recoveryQuestion);
+  /** 6차 3번 — 복구 질문이 아직 없어도 `비밀번호 찾기` 버튼은 항상 보입니다(미설정이면 안내). */
+  const canRecover = mode === 'unlock' && Boolean(onRecover);
+  const recoveryReady = Boolean(recoveryQuestion);
 
   const submitting = pending;
   const targetLength = 4;
@@ -253,7 +255,8 @@ export function ParentPinGate({ familyName, mode, targetName, children, onSubmit
           <p className="mt-4 text-center text-[11px] font-bold text-indigo-500">확인 중…</p>
         ) : null}
 
-        {/* 4차 1번 — 비밀번호 찾기 (비상 복구 질문·코드로 새 PIN 정하기) */}
+        {/* 6차 3번 — 비밀번호 찾기 (비상 복구 질문·코드로 새 PIN 정하기)
+            복구 질문 설정 여부와 관계없이 PIN 화면에 **항상 바로 보입니다.** */}
         {canRecover ? (
           <button
             type="button"
@@ -266,9 +269,9 @@ export function ParentPinGate({ familyName, mode, targetName, children, onSubmit
               setRecoverPin('');
               setRecoverAgain('');
             }}
-            className="mx-auto mt-3 block rounded-full px-3 py-1.5 text-[11px] font-extrabold text-slate-500 underline decoration-slate-300 underline-offset-2 transition hover:bg-white active:scale-95"
+            className="mx-auto mt-3 flex items-center justify-center gap-1 rounded-full bg-white px-4 py-2 text-[11.5px] font-extrabold text-indigo-600 ring-1 ring-indigo-200 shadow-sm transition hover:bg-indigo-50 active:scale-95"
           >
-            비밀번호 찾기
+            🔑 비밀번호 찾기
           </button>
         ) : null}
 
@@ -314,70 +317,100 @@ export function ParentPinGate({ familyName, mode, targetName, children, onSubmit
         >
           <div className="w-full max-w-[330px] rounded-[26px] bg-white p-5 shadow-2xl">
             <h2 className="text-[15px] font-extrabold tracking-tight text-slate-900">🔐 비밀번호 찾기</h2>
-            <p className="mt-1 text-[10.5px] font-semibold leading-relaxed text-slate-500">
-              PIN 을 정할 때 등록해 둔 <b className="font-extrabold text-slate-700">복구 코드 6자리</b> 또는
-              질문의 답을 넣으면 새 PIN 으로 바뀝니다.
-            </p>
-            <p data-testid="pin-recover-question" className="mt-2 rounded-xl bg-slate-50 px-2.5 py-2 text-[10.5px] font-extrabold text-slate-600 ring-1 ring-slate-200">
-              복구 질문 · {recoveryQuestion}
-            </p>
+            {recoveryReady ? (
+              <>
+                <p className="mt-1 text-[10.5px] font-semibold leading-relaxed text-slate-500">
+                  PIN 을 정할 때 등록해 둔 <b className="font-extrabold text-slate-700">복구 코드 6자리</b> 또는
+                  질문의 답을 넣으면 새 PIN 으로 바뀝니다.
+                </p>
+                <p data-testid="pin-recover-question" className="mt-2 rounded-xl bg-slate-50 px-2.5 py-2 text-[10.5px] font-extrabold text-slate-600 ring-1 ring-slate-200">
+                  복구 질문 · {recoveryQuestion}
+                </p>
 
-            <input
-              data-testid="pin-recover-secret"
-              value={secret}
-              onChange={(event) => setSecret(event.target.value)}
-              placeholder="복구 코드 6자리 또는 질문의 답"
-              className="mt-2 w-full rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] font-bold text-slate-800 outline-none ring-1 ring-slate-200 placeholder:text-slate-300 focus:ring-indigo-300"
-            />
-            <div className="mt-1.5 flex gap-1.5">
-              <input
-                data-testid="pin-recover-new"
-                value={recoverPin}
-                inputMode="numeric"
-                maxLength={4}
-                onChange={(event) => setRecoverPin(event.target.value.replace(/\D/g, '').slice(0, 4))}
-                placeholder="새 PIN 4자리"
-                className="min-w-0 flex-1 rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] font-extrabold tabular-nums text-slate-800 outline-none ring-1 ring-slate-200 placeholder:text-slate-300 focus:ring-indigo-300"
-              />
-              <input
-                data-testid="pin-recover-again"
-                value={recoverAgain}
-                inputMode="numeric"
-                maxLength={4}
-                onChange={(event) => setRecoverAgain(event.target.value.replace(/\D/g, '').slice(0, 4))}
-                placeholder="한 번 더"
-                className="min-w-0 flex-1 rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] font-extrabold tabular-nums text-slate-800 outline-none ring-1 ring-slate-200 placeholder:text-slate-300 focus:ring-indigo-300"
-              />
-            </div>
+                <input
+                  data-testid="pin-recover-secret"
+                  value={secret}
+                  onChange={(event) => setSecret(event.target.value)}
+                  placeholder="복구 코드 6자리 또는 질문의 답"
+                  className="mt-2 w-full rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] font-bold text-slate-800 outline-none ring-1 ring-slate-200 placeholder:text-slate-300 focus:ring-indigo-300"
+                />
+                <div className="mt-1.5 flex gap-1.5">
+                  <input
+                    data-testid="pin-recover-new"
+                    value={recoverPin}
+                    inputMode="numeric"
+                    maxLength={4}
+                    onChange={(event) => setRecoverPin(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="새 PIN 4자리"
+                    className="min-w-0 flex-1 rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] font-extrabold tabular-nums text-slate-800 outline-none ring-1 ring-slate-200 placeholder:text-slate-300 focus:ring-indigo-300"
+                  />
+                  <input
+                    data-testid="pin-recover-again"
+                    value={recoverAgain}
+                    inputMode="numeric"
+                    maxLength={4}
+                    onChange={(event) => setRecoverAgain(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="한 번 더"
+                    className="min-w-0 flex-1 rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] font-extrabold tabular-nums text-slate-800 outline-none ring-1 ring-slate-200 placeholder:text-slate-300 focus:ring-indigo-300"
+                  />
+                </div>
 
-            {recoverError ? (
-              <p data-testid="pin-recover-error" className="mt-1.5 text-[10.5px] font-bold text-rose-500">
-                {recoverError}
-              </p>
-            ) : null}
+                {recoverError ? (
+                  <p data-testid="pin-recover-error" className="mt-1.5 text-[10.5px] font-bold text-rose-500">
+                    {recoverError}
+                  </p>
+                ) : null}
 
-            <div className="mt-3 flex gap-2">
-              <button
-                type="button"
-                data-testid="pin-recover-close"
-                onClick={() => setRecoverOpen(false)}
-                className="flex-1 rounded-2xl bg-slate-100 py-2.5 text-[12px] font-extrabold text-slate-600 transition active:scale-[0.98]"
-              >
-                취소
-              </button>
-              <button
-                type="button"
-                data-testid="pin-recover-submit"
-                disabled={recoverBusy}
-                onClick={() => void submitRecover()}
-                className="flex flex-1 items-center justify-center gap-1 rounded-2xl bg-indigo-600 py-2.5 text-[12px] font-extrabold text-white shadow-lg shadow-indigo-500/25 transition active:scale-[0.98] disabled:opacity-50"
-              >
-                {recoverBusy ? '확인 중…' : '새 PIN 으로 바꾸기'}
-              </button>
-            </div>
-            <p className="mt-2 text-[9px] font-semibold leading-relaxed text-slate-400">
-              · 복구 질문·코드가 기억나지 않으면 부모님이 Supabase SQL Editor 에서 PIN 을 다시 정해야 해요.
-            </p>
+                <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    data-testid="pin-recover-close"
+                    onClick={() => setRecoverOpen(false)}
+                    className="flex-1 rounded-2xl bg-slate-100 py-2.5 text-[12px] font-extrabold text-slate-600 transition active:scale-[0.98]"
+                  >
+                    취소
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="pin-recover-submit"
+                    disabled={recoverBusy}
+                    onClick={() => void submitRecover()}
+                    className="flex flex-1 items-center justify-center gap-1 rounded-2xl bg-indigo-600 py-2.5 text-[12px] font-extrabold text-white shadow-lg shadow-indigo-500/25 transition active:scale-[0.98] disabled:opacity-50"
+                  >
+                    {recoverBusy ? '확인 중…' : '새 PIN 으로 바꾸기'}
+                  </button>
+                </div>
+                <p className="mt-2 text-[9px] font-semibold leading-relaxed text-slate-400">
+                  · 복구 질문·코드가 기억나지 않으면 부모님이 Supabase SQL Editor 에서 PIN 을 다시 정해야 해요.
+                </p>
+              </>
+            ) : (
+              <>
+                {/* 6차 3번 — 복구 질문이 아직 없을 때: 왜 지금은 못 바꾸는지와 어디서 등록하는지 안내 */}
+                <p
+                  data-testid="pin-recover-unset"
+                  className="mt-2 rounded-xl bg-amber-50 px-2.5 py-2 text-[10.5px] font-bold leading-relaxed text-amber-800 ring-1 ring-amber-200/70"
+                >
+                  아직 비상 복구 질문·6자리 코드가 등록되지 않아 지금은 여기서 PIN 을 바꿀 수 없어요.
+                </p>
+                <p className="mt-2 text-[10.5px] font-semibold leading-relaxed text-slate-600">
+                  PIN 을 아는 부모님이 <b className="font-extrabold text-slate-800">⚙️ 옵션 → 🔐 설정·백업</b>{' '}
+                  탭의 <b className="font-extrabold text-slate-800">🔐 부모 PIN · 비상 복구</b> 에서 질문 · 답 · 복구 코드
+                  6자리를 한 번 저장해 두면, 그다음부터는 잊었을 때 이 자리에서 바로 새 PIN 으로 바꿀 수 있어요.
+                </p>
+                <p className="mt-1.5 text-[9.5px] font-semibold leading-relaxed text-slate-400">
+                  · 지금 PIN 을 아무도 모르면 부모님이 Supabase SQL Editor 에서 PIN 을 다시 정해야 해요.
+                </p>
+                <button
+                  type="button"
+                  data-testid="pin-recover-close"
+                  onClick={() => setRecoverOpen(false)}
+                  className="mt-3 w-full rounded-2xl bg-slate-100 py-2.5 text-[12px] font-extrabold text-slate-600 transition active:scale-[0.98]"
+                >
+                  닫기
+                </button>
+              </>
+            )}
           </div>
         </div>
       ) : null}

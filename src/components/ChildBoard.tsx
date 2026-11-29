@@ -3,7 +3,6 @@ import { displayGrade } from '../lib/grade';
 import { memberTheme } from '../lib/theme';
 import { summarize } from '../lib/store';
 import type { Member, Task } from '../lib/types';
-import { PlusIcon } from './icons';
 import { TaskCard } from './TaskCard';
 import { TierEmblemFor } from './TierBadge';
 import { TierPanel } from './TierPanel';
@@ -22,6 +21,12 @@ interface ChildBoardProps {
   onCopy: (task: Task) => void;
   onRequestCheck: (task: Task) => void;
   onApprove: (task: Task) => void;
+  /** 6차 2번 — 구분선(+ 를 빼 둔 자리) 우측의 🛒 포인트 상점 바로가기 */
+  onOpenShop?: () => void;
+  /** 6차 2번 — 구분선 우측의 🎒 보관함 바로가기 */
+  onOpenInventory?: () => void;
+  /** 이 아이의 지금 포인트 — 아이 화면에서 상점 버튼 옆에 작게 보여 줍니다 */
+  shopPoints?: number | null;
 }
 
 export function ChildBoard({
@@ -38,6 +43,9 @@ export function ChildBoard({
   onCopy,
   onRequestCheck,
   onApprove,
+  onOpenShop,
+  onOpenInventory,
+  shopPoints,
 }: ChildBoardProps) {
   const theme = memberTheme(member.color);
   const summary = summarize(tasks);
@@ -81,16 +89,42 @@ export function ChildBoard({
             </span>
           </div>
         </div>
-        {canAdd ? (
-          <button
-            type="button"
-            aria-label={`${member.name} 이날 공부 추가`}
-            title="이날 공부 추가 (선택한 날에만 적용되는 1회성 등록)"
-            onClick={onAdd}
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200 active:scale-90"
-          >
-            <PlusIcon className="h-4 w-4" />
-          </button>
+        {/* 6차 2번 — 1번에서 뺀 `+` 자리에 🛒 포인트 상점 · 🎒 보관함 바로가기를 놓았습니다.
+            360px 화면에서도 줄이 깨지지 않게 작은 알약 버튼 두 개로 붙입니다. */}
+        {onOpenShop || onOpenInventory ? (
+          <div data-testid={`board-links-${member.id}`} className="flex shrink-0 items-center gap-1">
+            {onOpenShop ? (
+              <button
+                type="button"
+                data-testid={`board-shop-${member.id}`}
+                aria-label={`${member.name} 포인트 상점`}
+                title={`${member.name} 포인트 상점`}
+                onClick={onOpenShop}
+                className="flex items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-1 text-[9.5px] font-extrabold text-emerald-700 ring-1 ring-emerald-200/80 transition active:scale-95"
+              >
+                <span aria-hidden>🛒</span>
+                상점
+                {typeof shopPoints === 'number' ? (
+                  <span data-testid={`board-shop-points-${member.id}`} className="tabular-nums text-emerald-600">
+                    {shopPoints}P
+                  </span>
+                ) : null}
+              </button>
+            ) : null}
+            {onOpenInventory ? (
+              <button
+                type="button"
+                data-testid={`board-inventory-${member.id}`}
+                aria-label={`${member.name} 보관함`}
+                title={`${member.name} 보관함`}
+                onClick={onOpenInventory}
+                className="flex items-center gap-0.5 rounded-full bg-slate-100 px-1.5 py-1 text-[9.5px] font-extrabold text-slate-600 ring-1 ring-slate-200 transition active:scale-95"
+              >
+                <span aria-hidden>🎒</span>
+                보관함
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </header>
 
