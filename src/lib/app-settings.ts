@@ -65,6 +65,14 @@ export function burstFactorLabel(percent: number): string {
   return `${factor}배`;
 }
 
+/** 🔥 경험치 배수를 바꾼 기록 한 줄 — 이 시각(`from`)부터 이 배수(`percent`)입니다. */
+export interface BurstPercentWindow {
+  /** 25·50·75·100 */
+  percent: number;
+  /** ISO 시각 */
+  from: string;
+}
+
 /** 🔥 경험치 배수가 적용되는 시간대 — 부모가 켠 때부터 끌 때까지 */
 export interface BurstWindow {
   /** ISO 시각 */
@@ -187,6 +195,11 @@ export interface AppSettings {
   burstOverlap: boolean;
   /** 🔥 버스트 타임 경험치 배수(%) — 25·50·75·100(기본 2배) */
   burstPercent: number;
+  /**
+   * 🔥 배수를 바꾼 기록 (10차 5번) — 이미 받은 점수에는 소급하지 않습니다.
+   * 비어 있으면 예전 값(배수 변경 기록 없음)이라 지금 배수로 셈합니다.
+   */
+  burstPercentWindows: BurstPercentWindow[];
   /** 🎁 뽑기 상자 보상 목록 (분·포인트) */
   boxRewards: BoxReward[];
   /** 켜 둔 시간대들 — 완료 시각이 이 안에 있으면 XP 2배(끈 뒤에도 그대로 유지) */
@@ -227,6 +240,17 @@ export interface AppSettings {
   profilePins: Record<string, ProfilePin>;
   /** 📅 월말 결산에 남긴 지난달 기록 (memberId → season → 결산) */
   settlements: Record<string, Record<string, Settlement>>;
+  /**
+   * 🔒 옵션 화면의 `[적용]`/`[수정]` 잠금 상태 (8차 1·3번)
+   * 10차 2번 — 이 폰에만 두던 화면 상태를 가족 설정과 함께 저장해, 다른 폰에서도 같은 잠금으로 보입니다.
+   */
+  optionLocks: OptionLocks;
+}
+
+/** 옵션 `[적용]`·`[저장]` 뒤 입력칸을 잠가 두는 상태 */
+export interface OptionLocks {
+  burstAuto: boolean;
+  streakBonus: boolean;
 }
 
 /** 프로필 PIN 한 개 — 솔트와 해시(평문 없음) */
@@ -263,6 +287,7 @@ export function defaultAppSettings(): AppSettings {
     burstAutoDays: 7,
     burstOverlap: false,
     burstPercent: 100,
+    burstPercentWindows: [],
     boxRewards: DEFAULT_BOX_REWARDS.map((reward) => ({ ...reward })),
     burstWindows: [],
     streakBonuses: [...DEFAULT_STREAK_BONUSES],
@@ -281,6 +306,7 @@ export function defaultAppSettings(): AppSettings {
     removedMembers: [],
     profilePins: {},
     settlements: {},
+    optionLocks: { burstAuto: false, streakBonus: false },
   };
 }
 
@@ -682,9 +708,29 @@ export function normalizeAppSettings(value: unknown): AppSettings {
     }
   }
 
+  const rawLocks = raw.optionLocks && typeof raw.optionLocks === 'object' ? raw.optionLocks : {};
+  const optionLocks: OptionLocks = {
+    burstAuto: (rawLocks as Partial<OptionLocks>).burstAuto === true,
+    streakBonus: (rawLocks as Partial<OptionLocks>).streakBonus === true,
+  };
+
   const burstPercent = (BURST_PERCENT_OPTIONS as readonly number[]).includes(raw.burstPercent as number)
     ? (raw.burstPercent as number)
     : 100;
+
+  // 🔥 배수 변경 기록 — 시각이 맞는 줄만, 오래된 순서로 24개까지 남깁니다.
+  const burstPercentWindows: BurstPercentWindow[] = Array.isArray(raw.burstPercentWindows)
+    ? raw.burstPercentWindows
+        .flatMap((item) => {
+          if (!item || typeof item !== 'object') return [];
+          const window = item as Partial<BurstPercentWindow>;
+          if (!isIsoLike(window.from)) return [];
+          if (!(BURST_PERCENT_OPTIONS as readonly number[]).includes(window.percent as number)) return [];
+          return [{ percent: window.percent as number, from: window.from }];
+        })
+        .sort((a, b) => Date.parse(a.from) - Date.parse(b.from))
+        .slice(-24)
+    : [];
 
   const rawAutoFrom = typeof raw.burstAutoFrom === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.burstAutoFrom)
     ? raw.burstAutoFrom
@@ -698,6 +744,7 @@ export function normalizeAppSettings(value: unknown): AppSettings {
     burstAutoDays: autoDays,
     burstOverlap: raw.burstOverlap === true,
     burstPercent,
+    burstPercentWindows,
     // 목록을 다 지운 경우에는 상자가 아무것도 주지 않게 되므로 기본 보상으로 돌아갑니다.
     boxRewards:
       Array.isArray(raw.boxRewards) && boxRewards.length > 0
@@ -724,6 +771,7 @@ export function normalizeAppSettings(value: unknown): AppSettings {
     removedMembers: removedMembers.slice(-32),
     profilePins,
     settlements,
+    optionLocks,
   };
 }
 
@@ -922,10 +970,67 @@ export function autoBurstOn(iso: string, days: number, from: string | null = nul
  * · percent 는 부모 옵션에서 고른 배수(100 = 2배).
  * · 수동(켜 둔 시간대)과 자동(월말)이 겹치면 overlap 이 켜져 있을 때만 배수를 한 번 더 곱합니다(100% → 4배).
  */
+/**
+ * 🔥 그 완료 시각에 적용되던 배수(%) — 배수를 바꾼 기록에서 그 시각 이전의 마지막 값을 고릅니다.
+ * 기록에 없던 아주 옛 체크는 기록의 첫 값(=처음 쓰던 배수)으로 남습니다(소급 금지).
+ */
+export function burstPercentAt(
+  timestamp: string | null | undefined,
+  percentWindows: BurstPercentWindow[],
+  fallbackPercent = 100,
+): number {
+  const allowed = (value: number) => (BURST_PERCENT_OPTIONS as readonly number[]).includes(value);
+  const fallback = allowed(fallbackPercent) ? fallbackPercent : 100;
+  if (!percentWindows || percentWindows.length === 0) return fallback;
+  const time = timestamp ? Date.parse(timestamp) : NaN;
+  if (Number.isNaN(time)) return fallback;
+
+  let picked: BurstPercentWindow | null = null;
+  for (const window of percentWindows) {
+    const from = Date.parse(window.from);
+    if (Number.isNaN(from)) continue;
+    if (from <= time && (!picked || from >= Date.parse(picked.from))) picked = window;
+  }
+  if (picked) return picked.percent;
+  // 아주 옛 체크 — 기록의 첫 배수로 남깁니다(바뀐 배수를 소급하지 않음).
+  const first = [...percentWindows].sort((a, b) => Date.parse(a.from) - Date.parse(b.from))[0];
+  return first && allowed(first.percent) ? first.percent : fallback;
+}
+
+/**
+ * 🔥 배수를 바꿀 때 — 바꾸기 전 배수를 '처음부터' 기록에 남기고, 새 배수는 지금부터 적용합니다.
+ * 그래서 이미 받은 점수는 예전 배수 그대로 남고, 바꾼 뒤 체크부터 새 배수가 붙습니다(10차 5번).
+ */
+export function withBurstPercentChange(
+  settings: AppSettings,
+  percent: number,
+  now: Date = new Date(),
+): AppSettings {
+  const next = (BURST_PERCENT_OPTIONS as readonly number[]).includes(percent) ? percent : 100;
+  if (next === settings.burstPercent) return settings;
+
+  const base =
+    settings.burstPercentWindows.length > 0
+      ? settings.burstPercentWindows
+      : [{ percent: settings.burstPercent, from: new Date(0).toISOString() }];
+  const windows = [...base, { percent: next, from: now.toISOString() }]
+    .sort((a, b) => Date.parse(a.from) - Date.parse(b.from))
+    .slice(-24);
+
+  return { ...settings, burstPercent: next, burstPercentWindows: windows };
+}
+
 export function burstMultiplierAt(
   iso: string | null | undefined,
   windows: BurstWindow[],
-  options: { autoDays?: number; overlap?: boolean; autoFrom?: string | null; percent?: number } = {},
+  options: {
+    autoDays?: number;
+    overlap?: boolean;
+    autoFrom?: string | null;
+    percent?: number;
+    /** 🔥 배수 변경 기록 — 있으면 그 완료 시각에 쓰던 배수로 셈합니다(소급 금지). */
+    percentWindows?: BurstPercentWindow[];
+  } = {},
 ): number {
   if (!iso) return 1;
   const time = Date.parse(iso);
@@ -948,9 +1053,12 @@ export function burstMultiplierAt(
   const auto =
     autoDays > 0 && isoDate !== null && autoBurstOn(isoDate, autoDays, options.autoFrom ?? null);
 
-  const percent = (BURST_PERCENT_OPTIONS as readonly number[]).includes(options.percent as number)
-    ? (options.percent as number)
-    : 100;
+  const percent =
+    options.percentWindows && options.percentWindows.length > 0
+      ? burstPercentAt(iso, options.percentWindows, options.percent ?? 100)
+      : (BURST_PERCENT_OPTIONS as readonly number[]).includes(options.percent as number)
+        ? (options.percent as number)
+        : 100;
   const factor = 1 + percent / 100;
   const round = (value: number) => Math.round(value * 100) / 100;
 

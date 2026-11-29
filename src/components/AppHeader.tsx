@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { cx } from '../lib/cx';
 import { memberTheme } from '../lib/theme';
+import { APP_VERSION_LABEL } from '../lib/version';
 import type { Member } from '../lib/types';
 import { ChevronDownIcon } from './icons';
 import { TierEmblem } from './TierBadge';
@@ -19,6 +20,8 @@ interface AppHeaderProps {
   onOpenTimer?: () => void;
   /** 9차 5번 — 부모 화면: 프로필 옆 `⚙️ 옵션` */
   onOpenOptions?: () => void;
+  /** 10차 6번 — `❓ 도움말` (부모는 옵션 옆, 아이는 헤더 위쪽) */
+  onOpenHelp?: () => void;
   /** 9차 6번 — 아이 화면: 프로필 옆 `🛒 포인트 상점` */
   onOpenShop?: () => void;
   /** 9차 6번 — 아이 화면: 프로필 옆 `🎒 보관함` */
@@ -27,7 +30,11 @@ interface AppHeaderProps {
   shopPoints?: number | null;
 }
 
-/** 머리말 오른쪽 작은 바로가기 — 프로필 바로 왼쪽에 나란히 둡니다. */
+/**
+ * 머리말 오른쪽 작은 바로가기 — 프로필 바로 왼쪽에 나란히 둡니다.
+ * 10차 4·6번 — 아이콘만 있으면 헷갈려서 **아래에 작은 글자 라벨**(타이머·옵션·상점·보관함·도움말)을 붙였습니다.
+ * 360px 한 줄에 다 들어가도록 폭을 34px 로 고정하고 글자는 7.5px 로 줄였어요.
+ */
 function HeaderTool({
   testId,
   emoji,
@@ -42,36 +49,31 @@ function HeaderTool({
   /** 아이 상점 버튼처럼 아이콘 옆에 함께 보여 줄 짧은 값(예: `0P`) */
   trailing?: string;
 }) {
-  if (trailing) {
-    return (
-      <button
-        type="button"
-        data-testid={testId}
-        aria-label={label}
-        title={label}
-        onClick={onClick}
-        className="flex h-8 shrink-0 items-center gap-0.5 rounded-full bg-white px-2 text-[13px] shadow-sm ring-1 ring-slate-900/10 transition active:scale-90"
-      >
-        <span aria-hidden>{emoji}</span>
-        <span
-          data-testid={`${testId}-points`}
-          className="text-[9px] font-extrabold leading-none tabular-nums text-emerald-600"
-        >
-          {trailing}
-        </span>
-      </button>
-    );
-  }
   return (
     <button
       type="button"
       data-testid={testId}
-      aria-label={label}
-      title={label}
+      aria-label={trailing ? `${label} · ${trailing}` : label}
+      title={trailing ? `${label} · ${trailing}` : label}
       onClick={onClick}
-      className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-[14px] shadow-sm ring-1 ring-slate-900/10 transition active:scale-90"
+      className="flex h-9 w-[34px] shrink-0 flex-col items-center justify-center gap-[1px] rounded-xl bg-white shadow-sm ring-1 ring-slate-900/10 transition active:scale-90"
     >
-      <span aria-hidden>{emoji}</span>
+      <span className="flex items-center gap-[1px] leading-none">
+        <span aria-hidden className="text-[13px]">
+          {emoji}
+        </span>
+        {trailing ? (
+          <span
+            data-testid={`${testId}-points`}
+            className="text-[7.5px] font-extrabold leading-none tabular-nums text-emerald-600"
+          >
+            {trailing}
+          </span>
+        ) : null}
+      </span>
+      <span className="max-w-full truncate text-[7.5px] font-extrabold leading-none text-slate-500">
+        {label}
+      </span>
     </button>
   );
 }
@@ -85,6 +87,7 @@ export function AppHeader({
   onOpenChildProfile,
   onOpenTimer,
   onOpenOptions,
+  onOpenHelp,
   onOpenShop,
   onOpenInventory,
   shopPoints,
@@ -113,7 +116,8 @@ export function AppHeader({
   return (
     <header className="sticky top-0 z-30 border-b border-slate-900/5 bg-[#f5f6fa]/85 backdrop-blur-xl">
       <div className="mx-auto flex w-full max-w-md items-center gap-2 px-4 pb-2.5 pt-[calc(0.75rem+env(safe-area-inset-top))]">
-        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-500 text-[19px] shadow-lg shadow-indigo-500/25">
+        {/* 10차 4·6번 — 360px 처럼 좁은 화면에서는 앱 아이콘을 접어 제목·버튼이 다 보이게 합니다. */}
+        <div className="hidden h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-500 text-[19px] shadow-lg shadow-indigo-500/25 min-[380px]:grid">
           <span aria-hidden>📚</span>
         </div>
 
@@ -129,12 +133,19 @@ export function AppHeader({
               </span>
             ) : null}
           </div>
-          <p className="truncate text-[10.5px] font-semibold text-slate-500">{familyName}</p>
+          <p
+            data-testid="header-version"
+            className="flex min-w-0 items-center gap-1 text-[10.5px] font-semibold text-slate-500"
+          >
+            <span className="min-w-0 truncate">{familyName}</span>
+            <span className="shrink-0 font-bold text-slate-400">{APP_VERSION_LABEL}</span>
+          </p>
         </div>
 
-        {/* 9차 5·6번 — 본문 가운데서 이리로 올린 바로가기:
-            부모는 `⏱️ 타이머`·`⚙️ 옵션`, 아이는 `🛒 포인트 상점`·`🎒 보관함`. 프로필 바로 왼쪽에 나란히 둡니다. */}
-        {isParent && (onOpenTimer || onOpenOptions) ? (
+        {/* 9차 5·6번 · 10차 4·6번 — 본문 가운데서 이리로 올린 바로가기:
+            부모는 `⏱️ 타이머`·`⚙️ 옵션`·`❓ 도움말`, 아이는 `🛒 상점`·`🎒 보관함`·`❓ 도움말`.
+            프로필 바로 왼쪽에 나란히, 아이콘 아래 작은 글자 라벨과 함께 둡니다. */}
+        {isParent && (onOpenTimer || onOpenOptions || onOpenHelp) ? (
           <div data-testid="header-tools" className="flex shrink-0 items-center gap-1">
             {onOpenTimer ? (
               <HeaderTool testId="open-timer" emoji="⏱️" label="타이머" onClick={onOpenTimer} />
@@ -142,21 +153,27 @@ export function AppHeader({
             {onOpenOptions ? (
               <HeaderTool testId="open-options" emoji="⚙️" label="옵션" onClick={onOpenOptions} />
             ) : null}
+            {onOpenHelp ? (
+              <HeaderTool testId="open-help" emoji="❓" label="도움말" onClick={onOpenHelp} />
+            ) : null}
           </div>
         ) : null}
-        {!isParent && (onOpenShop || onOpenInventory) ? (
+        {!isParent && (onOpenShop || onOpenInventory || onOpenHelp) ? (
           <div data-testid="header-tools" className="flex shrink-0 items-center gap-1">
             {onOpenShop ? (
               <HeaderTool
                 testId="open-shop"
                 emoji="🛒"
-                label={`포인트 상점${typeof shopPoints === 'number' ? ` · ${shopPoints}P` : ''}`}
+                label="상점"
                 onClick={onOpenShop}
                 trailing={typeof shopPoints === 'number' ? `${shopPoints}P` : undefined}
               />
             ) : null}
             {onOpenInventory ? (
               <HeaderTool testId="open-inventory" emoji="🎒" label="보관함" onClick={onOpenInventory} />
+            ) : null}
+            {onOpenHelp ? (
+              <HeaderTool testId="open-help" emoji="❓" label="도움말" onClick={onOpenHelp} />
             ) : null}
           </div>
         ) : null}

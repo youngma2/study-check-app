@@ -90,7 +90,7 @@ export function ChildProfileSheet({ memberId, onClose, onNotify }: ChildProfileS
     }
     onNotify(
       result.deviceOnly
-        ? '이 폰에 저장했어요 · 부모님 폰에도 바꾸려면 부모님께 부탁해 주세요'
+        ? '이 폰에만 저장했어요 · 가족 폰까지 함께 쓰려면 부모님 화면에서 SQL을 한 번 적용해야 해요'
         : '프로필을 저장했어요',
     );
     if (!result.deviceOnly) onClose();

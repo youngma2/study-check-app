@@ -51,7 +51,10 @@ export function ChildBoard({
   const summary = summarize(tasks);
 
   return (
-    <section className="rounded-[26px] bg-white p-3 shadow-card ring-1 ring-slate-900/5">
+    <section
+      data-testid={`board-${member.id}`}
+      className="rounded-[26px] bg-white p-3 shadow-card ring-1 ring-slate-900/5"
+    >
       <header className="flex items-center gap-2 px-0.5 pb-2.5">
         <span
           className={cx('grid h-9 w-9 shrink-0 place-items-center rounded-2xl text-[17px]', theme.soft)}
@@ -139,12 +142,12 @@ export function ChildBoard({
               onClick={onAdd}
               className="mt-1.5 text-[11px] font-extrabold text-indigo-600 active:opacity-70"
             >
-              + 이날 공부 추가하기
+              + 오늘 공부 추가하기
             </button>
           ) : null}
-          {/* 5차 6번 — 이 추가는 선택한 날에만 들어가는 1회성 등록임을 알립니다. */}
+          {/* 10차 1·3번 — 이제 추가 창 안에서 '하루만'과 '기본 목록 편집'을 골라요. */}
           <p className="mt-1 text-[8.5px] font-bold leading-tight text-slate-300">
-            선택한 날에만 적용되는 1회성 등록 · 고정 기본 목록은 옵션에서
+            하루만 추가 · 기본 목록(매일·요일별) 편집을 여기서 골라요
           </p>
         </div>
       ) : (

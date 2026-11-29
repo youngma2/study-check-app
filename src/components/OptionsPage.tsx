@@ -9,7 +9,6 @@ import {
   copyRoutineItemToPreset,
   itemsForDay,
   itemsForMember,
-  mergeRoutineItems,
   nextStreakBonus,
   presetMetas,
   reachedStreakBonus,
@@ -24,10 +23,11 @@ import {
 } from '../lib/app-settings';
 import { backupFileName, buildBackup, downloadJson, parseBackup, type BackupFile } from '../lib/backup';
 import { useOverlayBack } from '../lib/back-guard';
+import { APP_VERSION_LABEL } from '../lib/version';
 import { cx } from '../lib/cx';
 import { fromISODate, koreaISODateOf, koreaTodayISO, WEEKDAY_LABELS } from '../lib/date';
-import { defaultItemsForDay } from '../lib/defaults';
-import { computePastSeason, formatXp, isXpHiddenTask, recentSeasons, TIERS, tierThreshold } from '../lib/season';
+import { defaultItemsForDay, routineFromHistory } from '../lib/defaults';
+import { computePastSeason, formatXp, recentSeasons, TIERS, tierThreshold } from '../lib/season';
 import { saveLocalNotes } from '../lib/notes';
 import { generateRecoveryCode } from '../lib/pin';
 import { saveLocalTierEvents } from '../lib/rewards';
@@ -35,7 +35,7 @@ import { saveLocalDB } from '../lib/store';
 import { deleteBlockReason, superAdminId } from '../lib/store';
 import { useStudy } from '../lib/study-context';
 import { SUBJECTS, subjectMeta } from '../lib/theme';
-import type { Member, Task } from '../lib/types';
+import type { Member } from '../lib/types';
 import { ChildProfileSheet } from './ChildProfileSheet';
 import { ArrowLeftIcon, CheckIcon, PlusIcon, TrashIcon } from './icons';
 
@@ -65,33 +65,11 @@ const RECOVERY_QUESTION_PRESETS = [
 ] as const;
 
 /**
- * 8차 1·3번 — `적용`·`저장` 을 누른 뒤 입력칸을 잠가 두는 화면 상태.
- * 저장되는 가족 설정이 아니라 이 폰의 화면 상태라 localStorage 에만 둡니다(추가 SQL·가족 DB 무관).
+ * 8차 1·3번 — `적용`·`저장` 을 누른 뒤 입력칸을 잠가 두는 상태.
+ * 10차 2번 — 이 폰에만 두지 않고 **가족 설정(family_app_settings)** 에 함께 저장해,
+ * 어느 폰에서 잠갔든 모든 폰에서 같은 잠금으로 보입니다(DB 단일화).
  */
-const OPTION_LOCK_KEY = 'study-check.option-locks.v1';
-
-interface OptionLocks {
-  burstAuto: boolean;
-  streakBonus: boolean;
-}
-
-function readOptionLocks(): OptionLocks {
-  try {
-    const raw = window.localStorage.getItem(OPTION_LOCK_KEY);
-    const value = raw ? (JSON.parse(raw) as Partial<OptionLocks>) : {};
-    return { burstAuto: value.burstAuto === true, streakBonus: value.streakBonus === true };
-  } catch {
-    return { burstAuto: false, streakBonus: false };
-  }
-}
-
-function writeOptionLocks(next: OptionLocks): void {
-  try {
-    window.localStorage.setItem(OPTION_LOCK_KEY, JSON.stringify(next));
-  } catch {
-    // 저장에 실패해도 이번 화면의 잠금은 그대로 둡니다.
-  }
-}
+type OptionLocks = { burstAuto: boolean; streakBonus: boolean };
 
 /** 잠긴 입력칸의 회색 글씨 — disabled 입력에서도 회색으로 보이게 -webkit-text-fill-color 까지 지정합니다. */
 const LOCKED_INPUT_STYLE = { color: '#94a3b8', WebkitTextFillColor: '#94a3b8' } as const;
@@ -117,43 +95,8 @@ function RewardSwitch({ on }: { on: boolean }) {
   );
 }
 
-function itemsFromHistory(tasks: Task[], memberId: string, weekday: number): RoutineItem[] {
-  const today = koreaTodayISO();
-  const mine = tasks.filter(
-    (task) =>
-      task.member_id === memberId &&
-      !isXpHiddenTask(task) &&
-      task.due_date <= today &&
-      new Date(`${task.due_date}T00:00:00+09:00`).getDay() === weekday,
-  );
-  if (mine.length === 0) return [];
-  const latest = mine.map((task) => task.due_date).sort()[mine.length - 1];
-  const seen = new Set<string>();
-  const items: RoutineItem[] = [];
-  for (const task of mine.filter((item) => item.due_date === latest)) {
-    const key = `${task.title}::${task.subject}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    items.push({
-      id: `hi_${task.id}`,
-      title: task.title,
-      subject: task.subject,
-      days: [weekday],
-      order: items.length,
-    });
-  }
-  return items;
-}
-
 /** 학기중 기본 목록 — 요일별 지난 기록을 하나로 합칩니다(적용 요일은 기록에서). */
-function semesterFromHistory(tasks: Task[], memberId: string): RoutineItem[] {
-  let merged: RoutineItem[] = [];
-  for (const weekday of DAY_ORDER) {
-    const list = itemsFromHistory(tasks, memberId, weekday);
-    if (list.length > 0) merged = mergeRoutineItems(merged, list);
-  }
-  return merged;
-}
+const semesterFromHistory = routineFromHistory;
 
 interface OptionsPageProps {
   onClose: () => void;
@@ -223,11 +166,11 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   /** 8차 1번 — 버스트 타임 자동 설정 `[적용]`/`[수정]` 잠금 · 적용 전 입력값 */
-  const [burstLocked, setBurstLocked] = useState(() => readOptionLocks().burstAuto);
+  const [burstLocked, setBurstLocked] = useState(() => study.appSettings.optionLocks.burstAuto);
   const [burstAutoDraft, setBurstAutoDraft] = useState(settings.burstAuto);
   const [burstDaysDraft, setBurstDaysDraft] = useState(String(settings.burstAutoDays));
   /** 8차 3번 — 연속 달성 보너스 `[저장]`/`[수정]` 잠금 */
-  const [bonusLocked, setBonusLocked] = useState(() => readOptionLocks().streakBonus);
+  const [bonusLocked, setBonusLocked] = useState(() => study.appSettings.optionLocks.streakBonus);
   /** 8차 4번 — 아이 프로필·PIN 관리 (부모 프로필 화면에서 설정·백업으로 옮겨 옴) */
   const [profilePinEditingId, setProfilePinEditingId] = useState<string | null>(null);
   const [profilePinDraft, setProfilePinDraft] = useState('');
@@ -238,6 +181,12 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
   useEffect(() => {
     setBonusDraft(study.appSettings.streakBonuses);
   }, [study.appSettings.streakBonuses]);
+
+  /** 다른 폰에서 잠금([적용]/[수정])이 바뀌면 이 화면도 따라갑니다. */
+  useEffect(() => {
+    setBurstLocked(study.appSettings.optionLocks.burstAuto);
+    setBonusLocked(study.appSettings.optionLocks.streakBonus);
+  }, [study.appSettings.optionLocks.burstAuto, study.appSettings.optionLocks.streakBonus]);
 
   /** 다른 폰에서 자동 설정이 바뀌면 잠금 화면의 값도 따라갑니다. */
   useEffect(() => {
@@ -530,7 +479,9 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
   /* ---------------- 8차 1번 — 버스트 타임 자동 설정 [적용] / [수정] 잠금 ---------------- */
 
   const persistLocks = (patch: Partial<OptionLocks>) => {
-    writeOptionLocks({ burstAuto: burstLocked, streakBonus: bonusLocked, ...patch });
+    void study.saveAppSettings({
+      optionLocks: { burstAuto: burstLocked, streakBonus: bonusLocked, ...patch },
+    });
   };
 
   /** [적용] — 입력해 둔 자동 설정(켜기·일수)을 저장하고 입력칸을 회색 잠금으로 둡니다. */
@@ -819,7 +770,9 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
               <ArrowLeftIcon className="h-4 w-4" />
             </button>
             <div className="min-w-0 flex-1">
-              <h1 className="text-[15px] font-extrabold tracking-tight text-slate-900">⚙️ 옵션</h1>
+              <h1 className="text-[15px] font-extrabold tracking-tight text-slate-900">
+                ⚙️ 옵션 <span className="text-[9.5px] font-bold text-slate-400">{APP_VERSION_LABEL}</span>
+              </h1>
               <p className="text-[9.5px] font-bold text-slate-400">엄마·아빠만 열 수 있어요</p>
             </div>
           </div>
@@ -1439,6 +1392,13 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
               <p data-testid="burst-percent-now" className="mt-1 text-[9px] font-semibold text-slate-400">
                 지금 배수 <b className="font-extrabold text-orange-600">{burstFactorLabel(study.appSettings.burstPercent)}</b> ·
                 배너·배지에도 같은 배수가 표시돼요.
+              </p>
+              {/* 10차 5번 — 배수를 바꿔도 이미 받은 점수는 그대로! */}
+              <p
+                data-testid="burst-percent-notice"
+                className="mt-1 rounded-xl bg-amber-50 px-2.5 py-1.5 text-[9.5px] font-bold leading-relaxed text-amber-800 ring-1 ring-amber-100"
+              >
+                이미 받은 점수에는 소급 적용되지 않으며, 변경 이후 체크부터 반영됩니다. 아이 진행 상황을 보면서 조절해 보세요.
               </p>
 
               {/* 8차 1번 — 자동 설정 `[적용]` → 입력칸·설정을 회색 잠금(disabled), 버튼은 `[수정]` */}

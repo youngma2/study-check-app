@@ -64,9 +64,13 @@ import {
   remainingBonusMinutes,
   saveLocalAppSettings,
   saveSelfProfiles,
+  withBurstPercentChange,
+  withRoutineItems,
   type AppSettings,
   type ParentRecovery,
   type ProfilePin,
+  type RoutineItem,
+  type RoutineKey,
   type SelfProfile,
 } from './app-settings';
 import { unusedBonusMinutes } from './report';
@@ -174,6 +178,15 @@ export interface StudyContextValue {
   postJjokkoNote: (content: string, dateIso: string, id: string) => Promise<ActionResult>;
   /** ⚙️ 부모 옵션 — 기본 공부 목록 · 🔥 버스트 타임 · ⑤ 연속 보너스 · 타이머 기록 */
   appSettings: AppSettings;
+  /**
+   * 📚 기본 목록(매일·요일별 반복) 저장 — 부모는 가족 설정에, 아이는 **본인 것만** 가족 DB에.
+   * (10차 1·2번 — 아이 계정도 자기 기본 목록을 직접 추가·수정·삭제할 수 있어요)
+   */
+  saveRoutineItems: (
+    memberId: string,
+    items: RoutineItem[],
+    presetKey?: RoutineKey,
+  ) => Promise<ActionResult & { localOnly?: boolean }>;
   /** 🖼 아이 프로필 아이콘 바꾸기 — 부모(PIN) 만 */
   setMemberEmoji: (memberId: string, emoji: string) => Promise<ActionResult>;
   /** 🔥 버스트 타임 배수(1.25 · 1.5 · 1.75 · 2) — 배너·배지에 씁니다. */
@@ -656,6 +669,20 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setSelfProfilesState(next);
     saveSelfProfiles(next);
   }, []);
+  /** 기기 저장(임시) 값 중 방금 가족 DB에 올린 키만 지웁니다 — DB 값이 그대로 보이게. */
+  const clearSelfOverlay = useCallback(
+    (memberId: string, keys: Array<keyof SelfProfile>) => {
+      const entry = selfProfilesRef.current[memberId];
+      if (!entry) return;
+      const copy = { ...entry };
+      for (const key of keys) delete copy[key];
+      const overlays = { ...selfProfilesRef.current };
+      if (Object.keys(copy).length > 0) overlays[memberId] = copy;
+      else delete overlays[memberId];
+      applySelfProfiles(overlays);
+    },
+    [applySelfProfiles],
+  );
   /** 'cloud' 면 가족 폰이 같은 설정을 쓰고, 'local' 이면 이 폰에만 저장합니다. */
   const [settingsSync, setSettingsSync] = useState<'cloud' | 'local'>('local');
   const settingsSyncRef = useRef<'cloud' | 'local'>('local');
@@ -711,6 +738,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       burstAutoDays: appSettings.burstAuto ? appSettings.burstAutoDays : 0,
       burstOverlap: appSettings.burstOverlap,
       burstPercent: appSettings.burstPercent,
+      // 배수를 바꾼 기록 — 이미 받은 점수는 바꾸기 전 배수 그대로 남습니다(10차 5번).
+      burstPercentWindows: appSettings.burstPercentWindows,
       // 켠 날 이전 기록에는 소급 적용하지 않습니다.
       burstAutoFrom: appSettings.burstAutoFrom,
       tierDifficulty: appSettings.tierDifficulty,
@@ -722,6 +751,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       appSettings.burstAutoDays,
       appSettings.burstOverlap,
       appSettings.burstPercent,
+      appSettings.burstPercentWindows,
       appSettings.burstAutoFrom,
       appSettings.tierDifficulty,
     ],
@@ -850,7 +880,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const saveSettingsAs = useCallback(
     async (actorId: string, patch: Partial<AppSettings>): Promise<ActionResult & { localOnly?: boolean }> => {
       const current = appSettingsRef.current;
-      const next = normalizeAppSettings({ ...current, ...patch });
+      // 🔥 버스트 배수를 바꾸면 예전 배수를 기록에 남겨, 이미 받은 점수는 그대로 둡니다(10차 5번).
+      const base =
+        typeof patch.burstPercent === 'number'
+          ? withBurstPercentChange(current, patch.burstPercent)
+          : current;
+      const next = normalizeAppSettings({ ...base, ...patch });
       const db = dbRef.current;
       const actor = db.members.find((member) => member.id === actorId) ?? db.members[0];
       if (!actor) return { ok: false, error: '가족 정보를 불러오지 못했어요.' };
@@ -879,6 +914,56 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       return { ok: true, localOnly: cloud !== null ? true : undefined };
     },
     [applyAppSettings, cloud],
+  );
+
+  /**
+   * 📚 기본 목록(매일·요일별 반복) 저장 — 10차 1·2번
+   * · 부모: 가족 설정(모든 폰 함께).
+   * · 아이: **자기 계정의 목록만** 가족 DB에 (서버 함수 study_set_self_settings).
+   *   SQL 을 아직 실행하지 않은 DB 면 이 폰에만 저장하고 그렇게 알려 줍니다.
+   */
+  const saveRoutineItems = useCallback(
+    async (
+      memberId: string,
+      items: RoutineItem[],
+      presetKey?: RoutineKey,
+    ): Promise<ActionResult & { localOnly?: boolean }> => {
+      const current = appSettingsRef.current;
+      const key = presetKey ?? current.activePreset;
+      const next = withRoutineItems(current, memberId, items, key);
+      const db = dbRef.current;
+      const actor =
+        db.members.find((member) => member.id === currentMemberIdRef.current) ?? db.members[0];
+      if (!actor) return { ok: false, error: '가족 정보를 불러오지 못했어요.' };
+
+      if (actor.role === 'parent') {
+        return saveSettingsAs(actor.id, { presets: next.presets });
+      }
+      if (actor.id !== memberId) {
+        return { ok: false, error: '다른 사람의 기본 목록은 부모님만 고칠 수 있어요.' };
+      }
+
+      if (cloud && modeRef.current === 'supabase') {
+        try {
+          const saved = await cloud.saveSelfSettings(actor.id, memberId, {
+            presetKey: key,
+            routineItems: next.presets[key]?.items[memberId] ?? [],
+          });
+          applyAppSettings(saved);
+          setSettingsSync('cloud');
+          return { ok: true };
+        } catch (error) {
+          if (!(error instanceof StorageSetupError)) {
+            return { ok: false, error: messageOf(error) };
+          }
+          // 아직 SQL 전 — 이 폰에만 저장하고 안내합니다.
+        }
+      }
+
+      applyAppSettings(next);
+      return { ok: true, localOnly: cloud !== null ? true : undefined };
+    },
+    [applyAppSettings, cloud, saveSettingsAs],
   );
 
   /** ⚙️ 부모 옵션 저장 — 지금 보고 있는 사람 명의로 저장합니다. */
@@ -1862,9 +1947,10 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     () =>
       allMembers.map((member) => {
         const self = selfProfiles[member.id];
-        const name = self?.name ?? appSettings.profileNames[member.id] ?? member.name;
-        const grade = self?.grade ?? appSettings.profileGrades[member.id] ?? member.grade;
-        const emoji = self?.emoji ?? appSettings.profileEmoji[member.id] ?? member.emoji;
+        // 10차 2번 — 가족 DB(설정)에 있는 값이 원본입니다. 기기 저장은 아직 올리지 못한 값의 임시 표시로만 씁니다.
+        const name = appSettings.profileNames[member.id] ?? self?.name ?? member.name;
+        const grade = appSettings.profileGrades[member.id] ?? self?.grade ?? member.grade;
+        const emoji = appSettings.profileEmoji[member.id] ?? self?.emoji ?? member.emoji;
         if (name === member.name && grade === member.grade && emoji === member.emoji) return member;
         return { ...member, name, grade, emoji };
       }),
@@ -1894,12 +1980,12 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  /** 🔐 프로필 PIN 확인 — 맞으면 ok, 틀리면 이유를 돌려줍니다. (이 폰 PIN 을 먼저 봅니다) */
+  /** 🔐 프로필 PIN 확인 — 맞으면 ok, 틀리면 이유를 돌려줍니다. (가족 DB PIN 이 원본, 기기 PIN 은 예비) */
   const verifyProfilePin = useCallback(
     async (memberId: string, pin: string): Promise<ActionResult> => {
       if (!isPinFormat(pin)) return { ok: false, error: '4자리 숫자를 입력해 주세요.' };
       const localPin = selfProfilesRef.current[memberId]?.pin;
-      const record = localPin ?? appSettingsRef.current.profilePins[memberId];
+      const record = appSettingsRef.current.profilePins[memberId] ?? localPin;
       if (!record) return { ok: true };
       const valid = await verifyHashedPin(pin, record);
       return valid ? { ok: true } : { ok: false, error: 'PIN이 맞지 않아요. 다시 입력해 주세요.' };
@@ -1952,8 +2038,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   /* ---------------------------------------------------------------- */
 
   /**
-   * 아이 프로필 값 저장 — 부모면 가족 설정(폰끼리 함께)에, 아이면 이 폰에만 저장합니다.
-   * (가족 설정은 부모 + PIN 이 있어야 저장되는 구조라, 아이 혼자 바꾼 값은 이 폰에 둡니다)
+   * 아이 프로필 값 저장 — 부모면 가족 설정에, 아이면 **자기 값만 가족 DB에**(10차 2번).
+   * 아이 기기에서 바꿔도 모든 폰에 바로 똑같이 보입니다.
    */
   const saveChildProfile = useCallback(
     async (
@@ -1975,8 +2061,26 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         dbRef.current.members[0];
       const viewerIsParent = actor?.role === 'parent';
 
-      // 아이가 바꾸는 값은 이 폰에만 (가족 설정은 부모만 저장할 수 있음)
+      // 아이가 바꾸는 값도 가족 DB 한 곳에 저장합니다(10차 2번 — 모든 폰에 즉시 동일).
       if (!viewerIsParent) {
+        if (cloud && modeRef.current === 'supabase') {
+          try {
+            const saved = await cloud.saveSelfSettings(actor?.id ?? memberId, memberId, {
+              name: name ?? null,
+              grade: grade ?? null,
+              emoji: emoji ?? null,
+            });
+            applyAppSettings(saved);
+            setSettingsSync('cloud');
+            clearSelfOverlay(memberId, ['name', 'grade', 'emoji']);
+            return { ok: true };
+          } catch (error) {
+            if (!(error instanceof StorageSetupError)) {
+              return { ok: false, error: messageOf(error) };
+            }
+            // 아직 SQL 전인 DB — 이 폰에만 저장하고 그렇게 알립니다.
+          }
+        }
         const next = { ...selfProfilesRef.current };
         const entry: SelfProfile = { ...(next[memberId] ?? {}) };
         if (name) entry.name = name;
@@ -2008,7 +2112,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       }
       return { ok: true };
     },
-    [applySelfProfiles, saveAppSettings],
+    [applyAppSettings, applySelfProfiles, clearSelfOverlay, cloud, saveAppSettings],
   );
 
   /** 🏷 아이가 자기 PIN 을 정하기·바꾸기 — 지금 PIN 이 있으면 먼저 확인합니다. */
@@ -2024,7 +2128,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         appSettingsRef.current.extraMembers.some((member) => member.id === memberId);
       if (!known) return { ok: false, error: '구성원을 찾지 못했어요.' };
 
-      const existing = selfProfilesRef.current[memberId]?.pin ?? appSettingsRef.current.profilePins[memberId];
+      const existing = appSettingsRef.current.profilePins[memberId] ?? selfProfilesRef.current[memberId]?.pin;
       if (existing) {
         if (!currentPin || !isPinFormat(currentPin)) {
           return { ok: false, error: '지금 쓰는 아이 PIN 4자리를 먼저 넣어 주세요.' };
@@ -2046,18 +2150,33 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         return result.ok ? { ok: true } : { ok: false, error: result.error };
       }
 
+      // 🏷 아이가 자기 PIN 을 정할 때도 가족 DB 한 곳에 (10차 2번)
+      if (cloud && modeRef.current === 'supabase') {
+        try {
+          const saved = await cloud.saveSelfSettings(actor?.id ?? memberId, memberId, { pin: record });
+          applyAppSettings(saved);
+          setSettingsSync('cloud');
+          clearSelfOverlay(memberId, ['pin']);
+          return { ok: true };
+        } catch (error) {
+          if (!(error instanceof StorageSetupError)) {
+            return { ok: false, error: messageOf(error) };
+          }
+        }
+      }
+
       const next = { ...selfProfilesRef.current };
       next[memberId] = { ...(next[memberId] ?? {}), pin: record };
       applySelfProfiles(next);
       return { ok: true, deviceOnly: true };
     },
-    [applySelfProfiles, saveAppSettings],
+    [applyAppSettings, applySelfProfiles, clearSelfOverlay, cloud, saveAppSettings],
   );
 
   /** 🏷 아이가 자기 PIN 을 지우기 — 지금 PIN 확인 후 */
   const resetChildProfilePin = useCallback(
     async (memberId: string, currentPin?: string): Promise<ActionResult & { deviceOnly?: boolean }> => {
-      const existing = selfProfilesRef.current[memberId]?.pin ?? appSettingsRef.current.profilePins[memberId];
+      const existing = appSettingsRef.current.profilePins[memberId] ?? selfProfilesRef.current[memberId]?.pin;
       if (existing) {
         if (!currentPin || !isPinFormat(currentPin)) {
           return { ok: false, error: '지금 쓰는 아이 PIN 4자리를 먼저 넣어 주세요.' };
@@ -2074,6 +2193,22 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         const result = await saveAppSettings({ profilePins: next });
         return result.ok ? { ok: true } : { ok: false, error: result.error };
       }
+
+      // 아이가 자기 PIN 을 지울 때도 가족 DB 한 곳에서 (10차 2번)
+      if (cloud && modeRef.current === 'supabase') {
+        try {
+          const saved = await cloud.saveSelfSettings(actor?.id ?? memberId, memberId, { clearPin: true });
+          applyAppSettings(saved);
+          setSettingsSync('cloud');
+          clearSelfOverlay(memberId, ['pin']);
+          return { ok: true };
+        } catch (error) {
+          if (!(error instanceof StorageSetupError)) {
+            return { ok: false, error: messageOf(error) };
+          }
+        }
+      }
+
       const overlays = { ...selfProfilesRef.current };
       if (overlays[memberId]?.pin) {
         const entry = { ...overlays[memberId] };
@@ -2084,7 +2219,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       }
       return { ok: true, deviceOnly: true };
     },
-    [applySelfProfiles, saveAppSettings],
+    [applyAppSettings, applySelfProfiles, clearSelfOverlay, cloud, saveAppSettings],
   );
 
   /** 🆕 새 프로필 만들기 — 이름·아이콘·역할·PIN. 추가 SQL 없이 가족 설정 JSON 에 저장합니다. */
@@ -2257,6 +2392,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       monthlySettlementsFor,
       settingsSync,
       saveAppSettings,
+      saveRoutineItems,
       consumeBonusTime,
       grantBonusTime,
       parentRecovery: appSettings.parentRecovery,
@@ -2308,6 +2444,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     appSettings,
     settingsSync,
     saveAppSettings,
+    saveRoutineItems,
     consumeBonusTime,
     grantBonusTime,
     xpRules,

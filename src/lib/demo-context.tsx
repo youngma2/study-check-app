@@ -101,6 +101,7 @@ export function DemoStudyProvider({
       monthlySettlementsFor: () => [],
       settingsSync: 'local',
       saveAppSettings: async () => ({ ok: true, localOnly: true }),
+      saveRoutineItems: async () => ({ ok: false, error: '체험 화면에서는 저장하지 않아요.' }),
       consumeBonusTime: async () => ({ ok: false, error: '체험 화면에서는 쓸 수 없어요.' }),
       grantBonusTime: async () => ({ ok: false, error: '체험 화면에서는 쓸 수 없어요.' }),
       xpRules: {},

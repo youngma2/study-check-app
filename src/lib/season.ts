@@ -1,4 +1,10 @@
-import { burstMultiplierAt, streakBonusXp, type BurstWindow, type StreakBonus } from './app-settings';
+import {
+  burstMultiplierAt,
+  streakBonusXp,
+  type BurstPercentWindow,
+  type BurstWindow,
+  type StreakBonus,
+} from './app-settings';
 import { isShopTask } from './shop';
 import { addDays, daysBetweenISO, fromISODate, holidayName, koreaISODateOf, koreaTodayISO, toISODate } from './date';
 import type { Task, TaskStatus } from './types';
@@ -46,6 +52,8 @@ export interface XpRules {
   burstOverlap?: boolean;
   /** 🔥 버스트 타임 배수(%) — 25·50·75·100(기본 2배) */
   burstPercent?: number;
+  /** 🔥 배수를 바꾼 기록 — 그 완료 시각에 쓰던 배수로 셈합니다(이미 받은 점수 소급 금지). */
+  burstPercentWindows?: BurstPercentWindow[];
   /** 자동 버스트 타임을 켠 날 — 이 날 이전에는 소급 적용하지 않습니다. */
   burstAutoFrom?: string | null;
   /** 🏆 티어 난이도(%) — 0 이 기본 기준 */
@@ -145,6 +153,7 @@ export function xpForTask(
     overlap: rules?.burstOverlap ?? false,
     autoFrom: rules?.burstAutoFrom ?? null,
     percent: rules?.burstPercent ?? 100,
+    percentWindows: rules?.burstPercentWindows,
   });
   return {
     delayDays,

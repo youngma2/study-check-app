@@ -1714,6 +1714,190 @@ $$;
 revoke all on function public.study_set_app_settings(text, jsonb, text) from public;
 grant execute on function public.study_set_app_settings(text, jsonb, text) to anon, authenticated;
 
+/* ==================================================================
+   🏷 아이가 **자기 것만** 바꾸는 저장 — 10차 1·2번 (DB 단일화)
+   ------------------------------------------------------------------
+   · 아이(일반) 계정이 자기 폰에서 바꾸는 **닉네임·학년·아이콘·개인 PIN** 과
+     **본인 기본 목록(매일·요일별 반복)** 을 가족 설정(family_app_settings) 한 곳에 씁니다.
+   · 부모 관리 PIN 은 필요 없지만, 바꿀 수 있는 것은 **자기 키 하나뿐**입니다
+     (p_member_id 가 p_actor_id 와 같아야 합니다).
+   · 기존 값은 jsonb_set 으로 그 키만 바꿔 끼워서 다른 가족의 값은 건드리지 않습니다.
+   · 앱은 이 함수를 아이 프로필 관리·기본 목록 편집에서 부릅니다.
+     함수가 아직 없으면 앱은 이 폰에만 저장하고 "SQL 한 번 필요" 를 안내합니다.
+   ================================================================== */
+create or replace function public.study_set_self_settings(
+  p_actor_id      text,
+  p_member_id     text,
+  p_name          text default null,
+  p_grade         text default null,
+  p_emoji         text default null,
+  p_pin           jsonb default null,   -- {"salt": "...", "hash": "..."}
+  p_pin_action    text default null,    -- 'set' | 'clear' | null
+  p_preset_key    text default null,
+  p_routine_items jsonb default null    -- [{ "id", "title", "subject", "days": [0..6], "order", "needParent" }]
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_actor    public.family_members;
+  v_row      public.family_app_settings;
+  v_settings jsonb;
+  v_presets  jsonb;
+  v_preset   jsonb;
+  v_items_map jsonb;
+  v_items    jsonb := '[]'::jsonb;
+  v_item     jsonb;
+  v_days     jsonb;
+  v_name     text := nullif(btrim(coalesce(p_name, '')), '');
+  v_grade    text := nullif(btrim(coalesce(p_grade, '')), '');
+  v_emoji    text := nullif(btrim(coalesce(p_emoji, '')), '');
+begin
+  select * into v_actor from public.family_members where id = p_actor_id;
+  if not found then
+    raise exception '사용자를 찾을 수 없습니다. 링크를 다시 확인해 주세요.' using errcode = '42501';
+  end if;
+  if p_member_id is null or p_member_id <> p_actor_id then
+    raise exception '자기 프로필과 자기 기본 목록만 바꿀 수 있습니다.' using errcode = '42501';
+  end if;
+  if v_name is not null and length(v_name) > 20 then
+    raise exception '닉네임은 20자까지 적을 수 있습니다.' using errcode = '22023';
+  end if;
+  if v_grade is not null and length(v_grade) > 10 then
+    raise exception '학년은 10자까지 적을 수 있습니다.' using errcode = '22023';
+  end if;
+  if v_emoji is not null and length(v_emoji) > 8 then
+    raise exception '아이콘은 8자까지 쓸 수 있습니다.' using errcode = '22023';
+  end if;
+
+  select * into v_row from public.family_app_settings where family_id = v_actor.family_id;
+  v_settings := coalesce(v_row.settings, '{}'::jsonb);
+  if jsonb_typeof(v_settings) <> 'object' then
+    v_settings := '{}'::jsonb;
+  end if;
+
+  -- 기존 값을 그대로 두고 **내 키 하나만** 바꿔 끼웁니다.
+  if v_name is not null then
+    v_settings := v_settings || jsonb_build_object(
+      'profileNames',
+      coalesce(v_settings -> 'profileNames', '{}'::jsonb) || jsonb_build_object(p_member_id, v_name)
+    );
+  end if;
+  if v_grade is not null then
+    v_settings := v_settings || jsonb_build_object(
+      'profileGrades',
+      coalesce(v_settings -> 'profileGrades', '{}'::jsonb) || jsonb_build_object(p_member_id, v_grade)
+    );
+  end if;
+  if v_emoji is not null then
+    v_settings := v_settings || jsonb_build_object(
+      'profileEmoji',
+      coalesce(v_settings -> 'profileEmoji', '{}'::jsonb) || jsonb_build_object(p_member_id, v_emoji)
+    );
+  end if;
+
+  if p_pin_action = 'set' then
+    if p_pin is null or jsonb_typeof(p_pin) <> 'object'
+       or coalesce(p_pin ->> 'salt', '') !~ '^[0-9a-f]{8,64}$'
+       or coalesce(p_pin ->> 'hash', '') !~ '^[0-9a-f]{16,128}$' then
+      raise exception 'PIN 저장 값이 올바르지 않습니다.' using errcode = '22023';
+    end if;
+    v_settings := v_settings || jsonb_build_object(
+      'profilePins',
+      coalesce(v_settings -> 'profilePins', '{}'::jsonb)
+        || jsonb_build_object(p_member_id, jsonb_build_object('salt', p_pin ->> 'salt', 'hash', p_pin ->> 'hash'))
+    );
+  elsif p_pin_action = 'clear' then
+    v_settings := v_settings || jsonb_build_object(
+      'profilePins',
+      coalesce(v_settings -> 'profilePins', '{}'::jsonb) - p_member_id
+    );
+  end if;
+
+  if p_routine_items is not null then
+    if p_preset_key is null or p_preset_key !~ '^(semester|vacation|exam|p_[a-z0-9_]{1,20})$' then
+      raise exception '기본 목록(프리셋) 이름이 올바르지 않습니다.' using errcode = '22023';
+    end if;
+    if jsonb_typeof(p_routine_items) <> 'array' or jsonb_array_length(p_routine_items) > 60 then
+      raise exception '기본 목록이 올바르지 않습니다.' using errcode = '22023';
+    end if;
+
+    v_presets := coalesce(v_settings -> 'presets', '{}'::jsonb);
+    -- 그 프리셋이 아직 없으면(다른 폰에서 만든 프리셋을 아직 못 받은 경우) 새로 만들어 둡니다.
+    v_preset := coalesce(
+      v_presets -> p_preset_key,
+      jsonb_build_object(
+        'label',
+        case p_preset_key
+          when 'semester' then '학기중(평일)'
+          when 'vacation' then '방학'
+          when 'exam' then '시험기간'
+          else '내 목록'
+        end,
+        'items', '{}'::jsonb
+      )
+    );
+    v_items_map := coalesce(v_preset -> 'items', '{}'::jsonb);
+
+    if jsonb_array_length(p_routine_items) = 0 then
+      v_items_map := v_items_map - p_member_id;
+    else
+      for v_item in select * from jsonb_array_elements(p_routine_items) loop
+        if jsonb_typeof(v_item) <> 'object' then
+          continue;
+        end if;
+        if nullif(btrim(coalesce(v_item ->> 'title', '')), '') is null then
+          continue;
+        end if;
+        select coalesce(jsonb_agg(d order by d), '[]'::jsonb) into v_days
+          from (
+            select distinct value::int as d
+              from jsonb_array_elements_text(coalesce(v_item -> 'days', '[]'::jsonb)) as t(value)
+             where value ~ '^[0-6]$'
+          ) as day_list;
+        v_items := v_items || jsonb_build_array(
+          jsonb_build_object(
+            'id', left(coalesce(nullif(v_item ->> 'id', ''), 'ri_' || substr(md5(random()::text), 1, 10)), 40),
+            'title', left(btrim(v_item ->> 'title'), 60),
+            'subject', left(coalesce(nullif(v_item ->> 'subject', ''), 'etc'), 20),
+            'days', v_days,
+            'order', jsonb_array_length(v_items),
+            'needParent', case when v_item ->> 'needParent' = 'true' then true else false end
+          )
+        );
+        if jsonb_array_length(v_items) >= 60 then
+          exit;
+        end if;
+      end loop;
+
+      v_items_map := v_items_map || jsonb_build_object(p_member_id, v_items);
+    end if;
+
+    v_preset := v_preset || jsonb_build_object('items', v_items_map);
+    v_presets := v_presets || jsonb_build_object(p_preset_key, v_preset);
+    v_settings := v_settings || jsonb_build_object('presets', v_presets);
+  end if;
+
+  if length(v_settings::text) > 60000 then
+    raise exception '설정이 너무 큽니다.' using errcode = '22023';
+  end if;
+
+  insert into public.family_app_settings (family_id, settings, updated_at)
+  values (v_actor.family_id, v_settings, now())
+  on conflict (family_id) do update
+     set settings = excluded.settings,
+         updated_at = now()
+  returning * into v_row;
+
+  return to_jsonb(v_row);
+end;
+$$;
+
+revoke all on function public.study_set_self_settings(text, text, text, text, text, jsonb, text, text, jsonb) from public;
+grant execute on function public.study_set_self_settings(text, text, text, text, text, jsonb, text, text, jsonb) to anon, authenticated;
+
 -- 다른 폰에서 버스트 타임·기본 목록이 바뀌면 바로 반영(Realtime)
 do $$
 begin

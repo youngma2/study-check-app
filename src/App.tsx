@@ -17,6 +17,7 @@ import { ProfileSheet } from './components/ProfileSheet';
 import { InventoryPage } from './components/InventoryPage';
 import { ChildProfileSheet } from './components/ChildProfileSheet';
 import { TierFooter } from './components/TierFooter';
+import { HelpPage } from './components/HelpPage';
 import { CalendarCard, type DayProgress } from './components/CalendarCard';
 import { LockIcon, PlusIcon, XIcon } from './components/icons';
 import { closeTopOverlay, useOverlayBack } from './lib/back-guard';
@@ -42,6 +43,7 @@ import { formatXp, xpChangeForStatus } from './lib/season';
 import { useStudy, type ActionResult } from './lib/study-context';
 import { useTimer } from './lib/timer-context';
 import { streakThrough } from './lib/report';
+import { APP_VERSION_LABEL } from './lib/version';
 import type { NewTaskInput, Task } from './lib/types';
 
 /**
@@ -199,6 +201,8 @@ export default function App() {
   const [childProfileId, setChildProfileId] = useState<string | null>(null);
   /** ⏱ 부모 전용 시간 타이머 */
   const [timerOpen, setTimerOpen] = useState(false);
+  /** ❓ 도움말 (사용법) — 역할별로 다른 설명서 (10차 6번) */
+  const [helpOpen, setHelpOpen] = useState(false);
   /** 📱 뒤로가기로 앱을 닫으려 할 때 띄우는 확인 */
   const [exitOpen, setExitOpen] = useState(false);
   const timer = useTimer();
@@ -415,6 +419,7 @@ export default function App() {
   useOverlayBack(shopOpen, () => setShopOpen(false));
   useOverlayBack(inventoryOpen, () => setInventoryOpen(false));
   useOverlayBack(childProfileId !== null, () => setChildProfileId(null));
+  useOverlayBack(helpOpen, () => setHelpOpen(false));
   // 종료 확인 창은 아래 popstate 처리(exitOpenRef)에서 직접 닫습니다.
   // 여기서 또 등록하면 [종료] 를 누를 때 "팝업만 닫히고 못 나가는" 충돌이 생깁니다(5차 1번).
 
@@ -902,6 +907,7 @@ export default function App() {
         onOpenChildProfile={() => setChildProfileId(currentMember.id)}
         onOpenTimer={isParent ? () => setTimerOpen(true) : undefined}
         onOpenOptions={isParent ? () => setOptionsOpen(true) : undefined}
+        onOpenHelp={() => setHelpOpen(true)}
         onOpenShop={
           isParent
             ? undefined
@@ -1160,6 +1166,9 @@ export default function App() {
           {isParent
             ? '완료를 누르면 그 시각이 기록돼요. 되돌리기·삭제는 부모 관리 PIN으로 잠겨 있어요.'
             : '완료를 누르면 그 시각이 바로 기록돼요. 삭제·되돌리기는 부모님만 할 수 있어요.'}
+          <span data-testid="footer-version" className="mt-1 block text-[9.5px] font-bold text-slate-300">
+            공부 체크 {APP_VERSION_LABEL}
+          </span>
         </p>
 
         {/* ⑨·⑩ 티어 범례 + 최근 12개월 월말 결산 — 5차 2·3번부터는 아이 화면에만 붙습니다.
@@ -1171,12 +1180,14 @@ export default function App() {
         <div className="pointer-events-none h-8 bg-gradient-to-t from-[#f5f6fa] to-transparent" />
         <div data-fixed-bottom className="bg-[#f5f6fa]/95 backdrop-blur-xl">
           <div className="mx-auto w-full max-w-md px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-            {/* 5차 6번 — 이 버튼은 '이날(선택한 날)에만' 들어가는 1회성 등록임을 버튼 바로 위에 알립니다. */}
+            {/* 10차 1·3번 — 하루만 넣을지, 매일 반복할 기본 목록에 넣을지 창 안에서 고르는 버튼.
+                일반(아이)·관리자 모두 같은 문구 `오늘 공부 추가` 를 씁니다. */}
             <p
               data-testid="add-once-hint"
               className="mb-1.5 text-center text-[9px] font-bold leading-tight text-slate-400"
             >
-              이날 공부 추가 · <b className="font-extrabold text-slate-500">선택한 날에만 적용되는 1회성 등록</b>이에요
+              오늘 공부 추가 · <b className="font-extrabold text-slate-500">하루만 추가</b> 또는{' '}
+              <b className="font-extrabold text-slate-500">기본 목록 편집</b>을 골라요
             </p>
             <button
               type="button"
@@ -1185,7 +1196,7 @@ export default function App() {
               className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-indigo-600 py-3.5 text-[13.5px] font-extrabold text-white shadow-float transition active:scale-[0.98]"
             >
               <PlusIcon className="h-4 w-4" strokeWidth={2.5} />
-              {isParent ? '이날 공부 추가' : '내 공부 추가'}
+              오늘 공부 추가
             </button>
           </div>
         </div>
@@ -1270,6 +1281,7 @@ export default function App() {
       {childProfileId ? (
         <ChildProfileSheet memberId={childProfileId} onClose={() => setChildProfileId(null)} onNotify={notify} />
       ) : null}
+      {helpOpen ? <HelpPage onClose={() => setHelpOpen(false)} /> : null}
 
       {/* 📱 뒤로가기 — 메인 화면에서만 「앱을 종료하시겠습니까?」 */}
       {exitOpen ? <ExitConfirmDialog onCancel={() => setExitOpen(false)} onConfirm={confirmExit} /> : null}

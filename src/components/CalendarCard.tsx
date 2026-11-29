@@ -220,6 +220,18 @@ export function CalendarCard({
                       </span>
                     ) : null}
                   </span>
+                  {/* 10차 7번 — 공휴일은 빨간 날짜만이 아니라 **이름**도 작게 보여 줍니다(월간) */}
+                  {holiday ? (
+                    <span
+                      data-testid={`holiday-name-${iso}`}
+                      className={cx(
+                        'mt-[1px] w-full truncate px-0.5 text-center text-[7px] font-extrabold leading-none',
+                        selected ? 'text-white/85' : 'text-rose-500',
+                      )}
+                    >
+                      {holiday}
+                    </span>
+                  ) : null}
                   <ProgressTrack info={info} selected={selected} />
                 </button>
               );
@@ -295,6 +307,18 @@ export function CalendarCard({
                 >
                   {day.getDate()}
                 </span>
+                {/* 10차 7번 — 주간 달력도 공휴일 **이름**을 날짜 아래에 작게 (예: 신정 · 설날 · 성탄절) */}
+                {holiday ? (
+                  <span
+                    data-testid={`holiday-name-${iso}`}
+                    className={cx(
+                      'w-full truncate px-0.5 text-center text-[7.5px] font-extrabold leading-none',
+                      selected ? 'text-white/90' : 'text-rose-500',
+                    )}
+                  >
+                    {holiday}
+                  </span>
+                ) : null}
                 <ProgressTrack info={info} selected={selected} showToday={isToday} />
               </button>
             );

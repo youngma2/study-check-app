@@ -13,9 +13,10 @@
  * 일요일·공휴일(쉬는 날)은 호출하는 쪽에서 먼저 걸러 냅니다.
  */
 
-import { fromISODate } from './date';
+import { fromISODate, koreaTodayISO } from './date';
+import { mergeRoutineItems, type RoutineItem } from './app-settings';
+import { isXpHiddenTask } from './season';
 import { isShopTask } from './shop';
-import type { RoutineItem } from './app-settings';
 import type { Member, Task } from './types';
 
 /** 요일 패턴에 따라 다시 넣지 않는 항목 (격주로 하는 것) — 제목에 이 말이 들어가면 건너뜁니다. */
@@ -111,4 +112,51 @@ export function defaultItemsForDay(
   }
 
   return picked.filter((item) => !taken.has(keyOf(item)));
+}
+
+
+/* ------------------------------------------------------------------ */
+/* 📚 지난 기록에서 기본 목록 만들기                                     */
+/* ------------------------------------------------------------------ */
+
+/** 월요일부터 일요일 순서 */
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+/** 그 요일(0=일 … 6=토)에 실제로 해 온 가장 최근 하루의 항목들 */
+export function itemsFromHistory(tasks: Task[], memberId: string, weekday: number): RoutineItem[] {
+  const today = koreaTodayISO();
+  const mine = tasks.filter(
+    (task) =>
+      task.member_id === memberId &&
+      !isXpHiddenTask(task) &&
+      task.due_date <= today &&
+      fromISODate(task.due_date).getDay() === weekday,
+  );
+  if (mine.length === 0) return [];
+  const latest = mine.map((task) => task.due_date).sort()[mine.length - 1];
+  const seen = new Set<string>();
+  const items: RoutineItem[] = [];
+  for (const task of mine.filter((item) => item.due_date === latest)) {
+    const key = `${task.title}::${task.subject}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push({
+      id: `hi_${task.id}`,
+      title: task.title,
+      subject: task.subject,
+      days: [weekday],
+      order: items.length,
+    });
+  }
+  return items;
+}
+
+/** 요일별 지난 기록을 하나로 합친 기본 목록(적용 요일은 기록에서 그대로) */
+export function routineFromHistory(tasks: Task[], memberId: string): RoutineItem[] {
+  let merged: RoutineItem[] = [];
+  for (const weekday of DAY_ORDER) {
+    const list = itemsFromHistory(tasks, memberId, weekday);
+    if (list.length > 0) merged = mergeRoutineItems(merged, list);
+  }
+  return merged;
 }

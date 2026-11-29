@@ -647,9 +647,50 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     return normalizeAppSettings(payload.settings ?? payload);
   }
 
+  /**
+   * 🏷 아이가 **자기 것만** 바꾸는 저장 (10차 1·2번 — DB 단일화).
+   *
+   * 아이 기기에서 바꾼 닉네임·학년·아이콘·개인 PIN 과 본인 기본 목록(프리셋 항목)을
+   * 가족 설정(`family_app_settings`) 한 곳에 씁니다. 서버 함수가
+   * `p_member_id` 가 곧 `p_actor_id` 인지 확인하고, 그 사람의 키만 바꿔 끼웁니다.
+   * (없는 DB — SQL 을 아직 실행하지 않았으면 StorageSetupError 로 알려 앱이 기기 저장으로 이어 갑니다)
+   */
+  async saveSelfSettings(
+    actorId: string,
+    memberId: string,
+    input: {
+      name?: string | null;
+      grade?: string | null;
+      emoji?: string | null;
+      /** 정할 PIN (솔트+해시) */
+      pin?: { salt: string; hash: string } | null;
+      /** PIN 지우기 */
+      clearPin?: boolean;
+      /** 기본 목록을 바꿀 프리셋 열쇠 */
+      presetKey?: string | null;
+      /** 그 프리셋의 내 기본 항목 목록 (null 이면 그대로) */
+      routineItems?: unknown[] | null;
+    },
+  ): Promise<AppSettings> {
+    const pinAction = input.clearPin ? 'clear' : input.pin ? 'set' : null;
+    const { data, error } = await this.client.rpc('study_set_self_settings', {
+      p_actor_id: actorId,
+      p_member_id: memberId,
+      p_name: input.name ?? null,
+      p_grade: input.grade ?? null,
+      p_emoji: input.emoji ?? null,
+      p_pin: input.pin ?? null,
+      p_pin_action: pinAction,
+      p_preset_key: input.presetKey ?? null,
+      p_routine_items: input.routineItems ?? null,
+    });
+    if (error) throw toUserError(error);
+    const payload = (data ?? {}) as { settings?: unknown };
+    return normalizeAppSettings(payload.settings ?? payload);
+  }
+
   /** 다른 폰에서 버스트 타임을 켜거나 기본 목록을 바꾸면 바로 반영합니다. */
-  subscribeAppSettings(familyId: string, onSettings: (settings: AppSettings) => void): () => void {
-    const channel = this.client
+  subscribeAppSettings(familyId: string, onSettings: (settings: AppSettings) => void): () => void {    const channel = this.client
       .channel(`study-settings:${familyId}`)
       .on(
         'postgres_changes',

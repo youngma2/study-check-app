@@ -40,7 +40,7 @@ export function Sheet({ open, onClose, title, subtitle, children }: SheetProps) 
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative w-full max-w-md animate-sheet-up rounded-t-[28px] bg-white px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-2.5 shadow-2xl sm:rounded-[28px]"
+        className="relative max-h-[92dvh] w-full max-w-md animate-sheet-up overflow-y-auto overscroll-contain rounded-t-[28px] bg-white px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-2.5 shadow-2xl sm:rounded-[28px]"
       >
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-200" />
         <div className="mb-4 flex items-start justify-between gap-3">
