@@ -103,7 +103,7 @@ export function ChildBoard({
                 className="flex items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-1 text-[9.5px] font-extrabold text-emerald-700 ring-1 ring-emerald-200/80 transition active:scale-95"
               >
                 <span aria-hidden>🛒</span>
-                상점
+                포인트 상점
                 {typeof shopPoints === 'number' ? (
                   <span data-testid={`board-shop-points-${member.id}`} className="tabular-nums text-emerald-600">
                     {shopPoints}P
