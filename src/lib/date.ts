@@ -35,6 +35,32 @@ export function weekDates(weekStart: Date): Date[] {
   return Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
 }
 
+/** 그 달 1일 (시각은 자정) */
+export function startOfMonth(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), 1);
+}
+
+/** 달 더하기 — 1월 31일 + 1달처럼 없는 날짜는 그 달 마지막 날로 맞춥니다. */
+export function addMonths(date: Date, months: number): Date {
+  const first = new Date(date.getFullYear(), date.getMonth() + months, 1);
+  const lastDay = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  return new Date(first.getFullYear(), first.getMonth(), Math.min(date.getDate(), lastDay));
+}
+
+/**
+ * 월간 달력 칸 — 그 달 1일이 든 주의 월요일부터 6주(42일).
+ * 주간 달력과 같은 월요일 시작이라 앞뒤 달 날짜가 몇 칸씩 붙습니다.
+ */
+export function monthGridDates(date: Date): Date[] {
+  const start = startOfWeek(startOfMonth(date));
+  return Array.from({ length: 42 }, (_, index) => addDays(start, index));
+}
+
+/** 두 날짜가 같은 달인지 (연도까지) */
+export function isSameMonth(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
+}
+
 export function isSameDay(a: Date, b: Date): boolean {
   return (
     a.getFullYear() === b.getFullYear() &&

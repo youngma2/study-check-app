@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { cx } from '../lib/cx';
+import { superAdminId } from '../lib/store';
 import { memberTheme } from '../lib/theme';
 import type { Member } from '../lib/types';
 import { CHILD_ICONS } from './ProfileSheet';
@@ -52,6 +53,8 @@ export function ProfilePicker({
   const [parentPin, setParentPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  /** 👑 주(슈퍼) 관리자 — 이 카드 위에만 왕관을 붙입니다. */
+  const superId = superAdminId(members);
 
   const ordered = [...members].sort((a, b) => {
     if (a.role !== b.role) return a.role === 'parent' ? -1 : 1;
@@ -103,8 +106,12 @@ export function ProfilePicker({
           <h1 className="mt-1 text-[19px] font-extrabold tracking-tight text-slate-900">누구세요?</h1>
           <p className="mt-1 text-[11.5px] font-semibold leading-relaxed text-slate-500">
             내 프로필을 누르면 시작해요.
-            {parentPinSetupRequired ? '' : ' 부모·아이 PIN 이 걸린 프로필은 PIN을 먼저 물어봐요.'}
           </p>
+          {parentPinSetupRequired ? null : (
+            <p className="mt-0.5 text-[10.5px] font-semibold leading-relaxed text-slate-400">
+              부모·아이 PIN 이 걸린 프로필은 PIN 을 먼저 물어봐요.
+            </p>
+          )}
         </div>
 
         <div data-testid="profile-grid" className="mt-5 grid grid-cols-2 gap-2">
@@ -117,11 +124,22 @@ export function ProfilePicker({
                 type="button"
                 data-testid={`pick-${member.id}`}
                 onClick={() => onPick(member.id)}
-                className="flex flex-col items-center gap-1 rounded-[22px] bg-white px-2 py-3 text-center shadow-card ring-1 ring-slate-900/5 transition active:scale-[0.98]"
+                className="relative flex flex-col items-center gap-1 rounded-[22px] bg-white px-2 py-3 text-center shadow-card ring-1 ring-slate-900/5 transition active:scale-[0.98]"
               >
                 <span className={cx('grid h-14 w-14 place-items-center rounded-2xl text-[28px]', theme.soft)} aria-hidden>
                   {member.emoji}
                 </span>
+                {member.id === superId ? (
+                  <span
+                    data-testid={`crown-${member.id}`}
+                    role="img"
+                    aria-label="주 관리자"
+                    title="주 관리자"
+                    className="pointer-events-none absolute left-1/2 top-0.5 -translate-x-1/2 text-[13px] leading-none"
+                  >
+                    👑
+                  </span>
+                ) : null}
                 <span className="mt-0.5 max-w-full truncate text-[13px] font-extrabold text-slate-900">
                   {member.name}
                 </span>
@@ -167,7 +185,9 @@ export function ProfilePicker({
         </div>
 
         <p className="mt-4 px-1 text-center text-[9.5px] font-semibold leading-relaxed text-slate-400">
-          새 프로필은 부모 PIN 을 확인한 뒤에 저장돼요. 만든 프로필은 가족 폰이 함께 써요.
+          새 프로필은 부모 PIN 을 확인한 뒤에 저장돼요.
+          <br />
+          만든 프로필은 가족 폰이 함께 써요.
         </p>
       </div>
 

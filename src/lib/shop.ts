@@ -120,7 +120,12 @@ export function productOf(task: Task): ShopProduct | null {
   };
 }
 
-/** 가족이 등록해 둔 상품 목록 (만든 순서) */
+/**
+ * 🧺 가족 공용 상품 목록 (만든 순서) — 9차 3번
+ *
+ * 상품은 **누가 등록했든 가족 모두의 상점에 똑같이** 보입니다(아이별로 따로 등록하지 않습니다).
+ * 그래서 member_id 로 거르지 않고, 사고·쓰는 기록(포인트 장부)만 사람별로 나뉩니다.
+ */
 export function productsOf(tasks: Task[]): ShopProduct[] {
   return tasks
     .filter((task) => task.id.startsWith('sp_'))

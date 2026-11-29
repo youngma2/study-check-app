@@ -404,6 +404,13 @@ export function ShopPage({ onClose, onNotify, initialMemberId }: ShopPageProps) 
               <p className="mt-0.5 text-[10px] font-semibold leading-relaxed text-slate-500">
                 아이콘 · 상품명 · 간단 설명 · 필요 포인트(P) 만 있으면 돼요.
               </p>
+              {/* 9차 3번 — 상품은 가족 공용. 아이 화면에는 이 안내를 보여 주지 않습니다. */}
+              <p
+                data-testid="shop-shared-note"
+                className="mt-1.5 rounded-xl bg-emerald-50 px-2 py-1.5 text-[9.5px] font-extrabold leading-relaxed text-emerald-700 ring-1 ring-emerald-100"
+              >
+                👨‍👩‍👧‍👦 등록한 상품은 모든 학생 계정에 동일하게 표시됩니다
+              </p>
 
               <div className="no-scrollbar mt-2 flex gap-1 overflow-x-auto pb-0.5">
                 {SHOP_EMOJIS.map((emoji) => (

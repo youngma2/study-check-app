@@ -15,6 +15,65 @@ interface AppHeaderProps {
   onOpenProfile: () => void;
   /** 4차 5번 — 아이 화면 오른쪽 위 `⋮` → 프로필 관리 (아이 전용 프로필 창) */
   onOpenChildProfile?: () => void;
+  /** 9차 5번 — 부모 화면: 프로필 옆 `⏱️ 타이머` */
+  onOpenTimer?: () => void;
+  /** 9차 5번 — 부모 화면: 프로필 옆 `⚙️ 옵션` */
+  onOpenOptions?: () => void;
+  /** 9차 6번 — 아이 화면: 프로필 옆 `🛒 포인트 상점` */
+  onOpenShop?: () => void;
+  /** 9차 6번 — 아이 화면: 프로필 옆 `🎒 보관함` */
+  onOpenInventory?: () => void;
+  /** 아이 화면 상점 버튼에 작게 보여 줄 내 포인트(P) */
+  shopPoints?: number | null;
+}
+
+/** 머리말 오른쪽 작은 바로가기 — 프로필 바로 왼쪽에 나란히 둡니다. */
+function HeaderTool({
+  testId,
+  emoji,
+  label,
+  onClick,
+  trailing,
+}: {
+  testId: string;
+  emoji: string;
+  label: string;
+  onClick: () => void;
+  /** 아이 상점 버튼처럼 아이콘 옆에 함께 보여 줄 짧은 값(예: `0P`) */
+  trailing?: string;
+}) {
+  if (trailing) {
+    return (
+      <button
+        type="button"
+        data-testid={testId}
+        aria-label={label}
+        title={label}
+        onClick={onClick}
+        className="flex h-8 shrink-0 items-center gap-0.5 rounded-full bg-white px-2 text-[13px] shadow-sm ring-1 ring-slate-900/10 transition active:scale-90"
+      >
+        <span aria-hidden>{emoji}</span>
+        <span
+          data-testid={`${testId}-points`}
+          className="text-[9px] font-extrabold leading-none tabular-nums text-emerald-600"
+        >
+          {trailing}
+        </span>
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-[14px] shadow-sm ring-1 ring-slate-900/10 transition active:scale-90"
+    >
+      <span aria-hidden>{emoji}</span>
+    </button>
+  );
 }
 
 export function AppHeader({
@@ -24,6 +83,11 @@ export function AppHeader({
   pendingCount,
   onOpenProfile,
   onOpenChildProfile,
+  onOpenTimer,
+  onOpenOptions,
+  onOpenShop,
+  onOpenInventory,
+  shopPoints,
 }: AppHeaderProps) {
   const theme = memberTheme(currentMember.color);
   const study = useStudy();
@@ -48,14 +112,14 @@ export function AppHeader({
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-900/5 bg-[#f5f6fa]/85 backdrop-blur-xl">
-      <div className="mx-auto flex w-full max-w-md items-center gap-2.5 px-4 pb-2.5 pt-[calc(0.75rem+env(safe-area-inset-top))]">
+      <div className="mx-auto flex w-full max-w-md items-center gap-2 px-4 pb-2.5 pt-[calc(0.75rem+env(safe-area-inset-top))]">
         <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-500 text-[19px] shadow-lg shadow-indigo-500/25">
           <span aria-hidden>📚</span>
         </div>
 
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <h1 className="text-[16px] font-extrabold tracking-tight text-slate-900">공부 체크</h1>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h1 className="truncate text-[16px] font-extrabold tracking-tight text-slate-900">공부 체크</h1>
             {pendingCount > 0 ? (
               <span
                 data-testid="pending-badge"
@@ -67,6 +131,35 @@ export function AppHeader({
           </div>
           <p className="truncate text-[10.5px] font-semibold text-slate-500">{familyName}</p>
         </div>
+
+        {/* 9차 5·6번 — 본문 가운데서 이리로 올린 바로가기:
+            부모는 `⏱️ 타이머`·`⚙️ 옵션`, 아이는 `🛒 포인트 상점`·`🎒 보관함`. 프로필 바로 왼쪽에 나란히 둡니다. */}
+        {isParent && (onOpenTimer || onOpenOptions) ? (
+          <div data-testid="header-tools" className="flex shrink-0 items-center gap-1">
+            {onOpenTimer ? (
+              <HeaderTool testId="open-timer" emoji="⏱️" label="타이머" onClick={onOpenTimer} />
+            ) : null}
+            {onOpenOptions ? (
+              <HeaderTool testId="open-options" emoji="⚙️" label="옵션" onClick={onOpenOptions} />
+            ) : null}
+          </div>
+        ) : null}
+        {!isParent && (onOpenShop || onOpenInventory) ? (
+          <div data-testid="header-tools" className="flex shrink-0 items-center gap-1">
+            {onOpenShop ? (
+              <HeaderTool
+                testId="open-shop"
+                emoji="🛒"
+                label={`포인트 상점${typeof shopPoints === 'number' ? ` · ${shopPoints}P` : ''}`}
+                onClick={onOpenShop}
+                trailing={typeof shopPoints === 'number' ? `${shopPoints}P` : undefined}
+              />
+            ) : null}
+            {onOpenInventory ? (
+              <HeaderTool testId="open-inventory" emoji="🎒" label="보관함" onClick={onOpenInventory} />
+            ) : null}
+          </div>
+        ) : null}
 
         {/* 5차 7번 — 프로필 전환은 부모(관리자) 화면에서만.
             아이 화면은 다른 사람으로 넘어가는 메뉴를 없애고 이름표만 보여 줍니다(본인 ⋮ 메뉴는 유지). */}

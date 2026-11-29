@@ -17,13 +17,23 @@ import { ProfileSheet } from './components/ProfileSheet';
 import { InventoryPage } from './components/InventoryPage';
 import { ChildProfileSheet } from './components/ChildProfileSheet';
 import { TierFooter } from './components/TierFooter';
-import { WeekStrip, type DayProgress } from './components/WeekStrip';
+import { CalendarCard, type DayProgress } from './components/CalendarCard';
 import { LockIcon, PlusIcon, XIcon } from './components/icons';
 import { closeTopOverlay, useOverlayBack } from './lib/back-guard';
 import { streakBonusXp } from './lib/app-settings';
 import { playNoteChime } from './lib/chime';
 import { vibrateNoteAlert } from './lib/haptics';
-import { addDays, formatTimeKo, fromISODate, isFutureDate, koreaTodayISO, startOfWeek, toISODate, todayISO, weekDates } from './lib/date';
+import {
+  addDays,
+  formatTimeKo,
+  fromISODate,
+  isFutureDate,
+  koreaTodayISO,
+  startOfWeek,
+  toISODate,
+  todayISO,
+  weekDates,
+} from './lib/date';
 import { deepLinkDate } from './lib/deeplink';
 import { JJOKKO_EMOJI, formatNoteTime, noteAuthorName, noteBody, noteDate } from './lib/notes';
 import { summarize } from './lib/store';
@@ -561,16 +571,20 @@ export default function App() {
   const weekDays = useMemo(() => weekDates(weekStart), [weekStart]);
   const weekDatesIso = useMemo(() => weekDays.map((day) => toISODate(day)), [weekDays]);
 
-  const progress = useMemo(() => {
-    const map: Record<string, DayProgress> = {};
-    for (const day of weekDays) {
-      const iso = toISODate(day);
-      const dayTasks = progressMembers.flatMap((member) => tasksForView(member.id, iso));
-      const summary = summarize(dayTasks);
-      map[iso] = { total: summary.total, verified: summary.verified, pending: summary.pending };
-    }
-    return map;
-  }, [weekDays, progressMembers, tasksForView]);
+  /**
+   * 📅 그 날짜의 진행률 — 주간·월간 달력이 같은 함수로 칩니다.
+   * 달을 넘겨 봐도 그 달 날짜를 그때그때 세고, 한 번 센 날짜는 이 화면 안에서만 기억합니다.
+   */
+  const progressFor = useMemo(() => {
+    const cache: Record<string, DayProgress> = {};
+    return (iso: string): DayProgress => {
+      if (!cache[iso]) {
+        const summary = summarize(progressMembers.flatMap((member) => tasksForView(member.id, iso)));
+        cache[iso] = { total: summary.total, verified: summary.verified, pending: summary.pending };
+      }
+      return cache[iso];
+    };
+  }, [progressMembers, tasksForView]);
 
   const dayTasks = useMemo(
     () => dayBoardMembers.flatMap((member) => tasksForView(member.id, selectedDate)),
@@ -587,9 +601,15 @@ export default function App() {
     [dayBoardMembers, selectedDate, tasksForView],
   );
   const weekPending = useMemo(
-    () => Object.values(progress).reduce((sum, item) => sum + item.pending, 0),
-    [progress],
+    () => weekDatesIso.reduce((sum, iso) => sum + progressFor(iso).pending, 0),
+    [weekDatesIso, progressFor],
   );
+
+  /** 날짜를 고르면 그 날이 든 주로 함께 옮깁니다 — 월간에서 고른 날을 주간으로 돌아가도 이어 보도록. */
+  const selectDate = (iso: string) => {
+    setSelectedDate(iso);
+    setWeekStart(startOfWeek(fromISODate(iso)));
+  };
 
   const shiftWeek = (delta: number) => {
     setWeekStart(addDays(weekStart, delta * 7));
@@ -880,6 +900,25 @@ export default function App() {
         pendingCount={isParent ? weekPending : 0}
         onOpenProfile={() => setProfileOpen(true)}
         onOpenChildProfile={() => setChildProfileId(currentMember.id)}
+        onOpenTimer={isParent ? () => setTimerOpen(true) : undefined}
+        onOpenOptions={isParent ? () => setOptionsOpen(true) : undefined}
+        onOpenShop={
+          isParent
+            ? undefined
+            : () => {
+                setShopForMemberId(currentMember.id);
+                setShopOpen(true);
+              }
+        }
+        onOpenInventory={
+          isParent
+            ? undefined
+            : () => {
+                setInventoryForMemberId(currentMember.id);
+                setInventoryOpen(true);
+              }
+        }
+        shopPoints={isParent ? null : pointsFor(study.db.tasks, currentMember.id)}
       />
 
       <main className="mx-auto w-full max-w-md px-4 pb-36 pt-3">
@@ -988,12 +1027,12 @@ export default function App() {
           </div>
         ) : null}
 
-        <WeekStrip
+        <CalendarCard
           weekStart={weekStart}
           selectedDate={selectedDate}
           today={todayISO()}
-          progress={progress}
-          onSelect={setSelectedDate}
+          progressFor={progressFor}
+          onSelect={selectDate}
           onPrevWeek={() => shiftWeek(-1)}
           onNextWeek={() => shiftWeek(1)}
           onToday={goToday}
@@ -1006,31 +1045,6 @@ export default function App() {
 
         {/* 📊 엄마·아빠 전용 — 이번 주 간단 요약(누르면 상세 대시보드). 아이 화면에는 없습니다. */}
         {isParent ? <ParentWeekSummary onOpen={() => setDashboardOpen(true)} /> : null}
-
-        {/* ⚙️ 엄마·아빠 전용 도구 — 시간 타이머 · 옵션
-            (6차 2번: 포인트 상점·보관함은 아래 아이 목록 구분선 우측으로 옮겨 중복 버튼을 줄였습니다) */}
-        {isParent ? (
-          <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              data-testid="open-timer"
-              onClick={() => setTimerOpen(true)}
-              className="flex flex-col items-start gap-0.5 rounded-2xl bg-white px-2.5 py-2 text-left shadow-card ring-1 ring-slate-900/5 transition active:scale-[0.98]"
-            >
-              <span className="text-[11px] font-extrabold text-slate-800">🕒 타이머</span>
-              <span className="text-[8.5px] font-bold text-slate-400">뽑기 시간 쓰기</span>
-            </button>
-            <button
-              type="button"
-              data-testid="open-options"
-              onClick={() => setOptionsOpen(true)}
-              className="flex flex-col items-start gap-0.5 rounded-2xl bg-white px-2.5 py-2 text-left shadow-card ring-1 ring-slate-900/5 transition active:scale-[0.98]"
-            >
-              <span className="text-[11px] font-extrabold text-slate-800">⚙️ 옵션</span>
-              <span className="text-[8.5px] font-bold text-slate-400">공부 목록 · 이벤트 · 보상</span>
-            </button>
-          </div>
-        ) : null}
 
         <FamilyNotesBoard
           notes={notes}
@@ -1079,6 +1093,8 @@ export default function App() {
           </div>
         ) : null}
 
+        {/* 9차 6번 — 아이 화면의 상점·보관함은 위 머리말로 올렸고,
+            부모 화면에서만 아이 카드마다 그 아이의 상점·보관함 바로가기를 둡니다. */}
         <div className="mt-3 space-y-3">
           {visibleMembers.map((member) => (
             <ChildBoard
@@ -1096,15 +1112,22 @@ export default function App() {
               onCopy={openCopyForTask}
               onRequestCheck={handleRequestCheck}
               onApprove={handleApprove}
-              onOpenShop={() => {
-                setShopForMemberId(member.id);
-                setShopOpen(true);
-              }}
-              onOpenInventory={() => {
-                setInventoryForMemberId(member.id);
-                setInventoryOpen(true);
-              }}
-              shopPoints={!isParent && member.id === currentMember.id ? pointsFor(study.db.tasks, member.id) : null}
+              onOpenShop={
+                isParent
+                  ? () => {
+                      setShopForMemberId(member.id);
+                      setShopOpen(true);
+                    }
+                  : undefined
+              }
+              onOpenInventory={
+                isParent
+                  ? () => {
+                      setInventoryForMemberId(member.id);
+                      setInventoryOpen(true);
+                    }
+                  : undefined
+              }
             />
           ))}
 

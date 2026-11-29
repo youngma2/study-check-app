@@ -32,7 +32,7 @@ import { saveLocalNotes } from '../lib/notes';
 import { generateRecoveryCode } from '../lib/pin';
 import { saveLocalTierEvents } from '../lib/rewards';
 import { saveLocalDB } from '../lib/store';
-import { deleteBlockReason } from '../lib/store';
+import { deleteBlockReason, superAdminId } from '../lib/store';
 import { useStudy } from '../lib/study-context';
 import { SUBJECTS, subjectMeta } from '../lib/theme';
 import type { Member, Task } from '../lib/types';
@@ -164,6 +164,8 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
   const study = useStudy();
   const settings = study.appSettings;
   useOverlayBack(true, onClose);
+  /** 👑 주(슈퍼) 관리자 계정 — 계정 목록에서 왕관을 붙입니다. */
+  const superId = superAdminId(study.members);
 
   const [tab, setTab] = useState<'routines' | 'events' | 'system'>('routines');
   /** ④ 지금 '보고 고치는' 프리셋 — 실제 적용(activePreset)은 [이 프리셋 적용] 으로 따로 합니다. */
@@ -2157,8 +2159,17 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
                       className="rounded-xl bg-slate-50 px-2 py-1.5 ring-1 ring-slate-100"
                     >
                       <div className="flex items-center gap-2">
-                        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white text-[15px] ring-1 ring-slate-200" aria-hidden>
+                        <span className="relative grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white text-[15px] ring-1 ring-slate-200" aria-hidden>
                           {item.emoji}
+                          {item.id === superId ? (
+                            <span
+                              data-testid={`account-crown-${item.id}`}
+                              title="주 관리자"
+                              className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 text-[10px] leading-none"
+                            >
+                              👑
+                            </span>
+                          ) : null}
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[11.5px] font-extrabold text-slate-800">
@@ -2171,6 +2182,7 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
                           </span>
                           <span className="block text-[9px] font-bold text-slate-400">
                             {item.role === 'parent' ? '관리자' : '학생'}
+                            {item.id === superId ? ' · 주 관리자' : ''}
                             {item.grade ? ` · ${item.grade}` : ''}
                           </span>
                         </span>

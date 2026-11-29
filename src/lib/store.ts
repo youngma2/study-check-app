@@ -352,6 +352,24 @@ export function deleteTask(db: StudyDB, actor: Member, taskId: string): StudyDB 
 /* 계정(구성원) 삭제 — 7차 1·2번                                       */
 /* ------------------------------------------------------------------ */
 
+/** 가족을 처음 만든 기본 관리자(아빠) 계정 id — 앱 곳곳의 기본값이기도 합니다. */
+export const PRIMARY_PARENT_ID = 'mem_dad';
+
+/**
+ * 👑 주(슈퍼) 관리자 — 가족을 처음 만든, 늘 남는 부모 계정.
+ *
+ * 가족 DB 는 설치 SQL 이 구성원을 한 번에 넣어 `created_at` 이 모두 같습니다. 그래서 기본 가족의
+ * 주 관리자(아빠 · `mem_dad`)를 먼저 보고, 그 계정이 없으면 가장 먼저 만들어진 부모 계정을 고릅니다.
+ * 화면(프로필 선택 · 계정 관리)에 왕관을 붙이는 데만 씁니다 — 권한은 역할(부모)만 봅니다.
+ */
+export function superAdminId(members: Member[]): string | null {
+  const parents = members.filter((member) => member.role === 'parent');
+  if (parents.length === 0) return null;
+  const primary = parents.find((member) => member.id === PRIMARY_PARENT_ID);
+  if (primary) return primary.id;
+  return parents.reduce((oldest, member) => (member.created_at < oldest.created_at ? member : oldest)).id;
+}
+
 /**
  * 계정을 지울 수 없는 이유 — 지울 수 있으면 null.
  * · 마지막 관리자(부모) 1명은 무조건 남깁니다(7차 2번).
