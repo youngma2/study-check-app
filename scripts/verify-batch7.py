@@ -100,6 +100,7 @@ def run_static() -> None:
     settings = (ROOT / 'src' / 'lib' / 'app-settings.ts').read_text()
     supabase = (ROOT / 'src' / 'lib' / 'supabase.ts').read_text()
     sw = (ROOT / 'public' / 'sw.js').read_text()
+    app = (ROOT / 'src' / 'App.tsx').read_text()
 
     check('서비스 워커 캐시 v17', 'study-check-shell-v17' in sw,
           next((line for line in sw.splitlines() if 'CACHE_NAME' in line), ''))
@@ -138,6 +139,8 @@ def run_static() -> None:
           and 'timeUsage: settings.timeUsage.filter' in context)
     check('지금 쓰던 계정을 지우면 남은 관리자로 이어서 사용',
           'const fallback = dbRef.current.members.find((member) => member.role === \'parent\')' in context)
+    check('지운 아이 프로필을 들고 있던 아이 폰은 관리자 화면 대신 프로필 선택부터',
+          'pickedChildGone' in app and 'if (!profilePicked || pickedChildGone)' in app)
 
 
 # ---------------------------------------------------------------- 단위 검증
@@ -381,6 +384,14 @@ def main() -> None:
                   page.get_by_test_id('account-delete-mem_child1').is_enabled())
             check('2 화면 가로 넘침 0(삭제 뒤)', overflow(page) <= 0, str(overflow(page)))
             page.screenshot(path=str(SHOTS / 'accounts-last-admin-390.png'), full_page=True)
+
+            # 지운 아이의 폰(그 아이 프로필을 고른 채)이면 관리자 화면 대신 프로필 선택부터
+            page.evaluate("sessionStorage.setItem('study-check.profile-picked-member.v1', JSON.stringify({id:'mem_child2', role:'child'}))")
+            page.reload()
+            page.wait_for_timeout(1500)
+            check('1 지운 아이 프로필을 들고 있던 아이 폰은 프로필 선택 화면으로',
+                  page.get_by_test_id('profile-picker').count() == 1
+                  and page.get_by_test_id('pick-mem_child2').count() == 0)
             context.close()
 
             # ========================================================== 360px — 지금 쓰는 관리자 삭제 + 좁은 화면

@@ -45,6 +45,8 @@ function isCallTask(task: Task): boolean {
 
 /** 🚪 프로필 선택을 이번 방문에서 이미 했는지 — 앱을 새로 열면 다시 프로필부터 고릅니다. */
 const PROFILE_PICK_KEY = 'study-check.profile-picked.v1';
+/** 이번 방문에서 고른 프로필(아이 프로필이 지워졌는지 확인용 — 7차 1번) */
+const PROFILE_PICKED_MEMBER_KEY = 'study-check.profile-picked-member.v1';
 
 function readPickedThisSession(): boolean {
   if (typeof window === 'undefined') return false;
@@ -59,6 +61,29 @@ function markPickedThisSession(): void {
   if (typeof window === 'undefined') return;
   try {
     window.sessionStorage.setItem(PROFILE_PICK_KEY, '1');
+  } catch {
+    /* 저장을 못해도 이번 화면은 그대로 진행합니다. */
+  }
+}
+
+function readPickedMember(): { id: string; role: string } | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(PROFILE_PICKED_MEMBER_KEY);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as { id?: unknown; role?: unknown };
+    if (typeof value.id !== 'string' || (value.role !== 'parent' && value.role !== 'child')) return null;
+    return { id: value.id, role: value.role };
+  } catch {
+    return null;
+  }
+}
+
+function markPickedMember(member: { id: string; role: string } | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (member) window.sessionStorage.setItem(PROFILE_PICKED_MEMBER_KEY, JSON.stringify(member));
+    else window.sessionStorage.removeItem(PROFILE_PICKED_MEMBER_KEY);
   } catch {
     /* 저장을 못해도 이번 화면은 그대로 진행합니다. */
   }
@@ -186,6 +211,8 @@ export default function App() {
 
   /** 이번 방문에서 프로필을 이미 골랐는지 — 아니면 프로필 선택 화면부터 */
   const [profilePicked, setProfilePicked] = useState<boolean>(() => readPickedThisSession());
+  /** 이번 방문에서 고른 프로필 — 다른 폰에서 그 아이 계정이 지워졌는지 확인합니다. */
+  const [pickedMember, setPickedMember] = useState<{ id: string; role: string } | null>(() => readPickedMember());
   /** 프로필 선택 화면에서 부모 프로필을 눌렀을 때 (PIN 화면) */
   const [pickerParentId, setPickerParentId] = useState<string | null>(null);
   /** 프로필 선택 화면에서 아이 PIN 화면을 띄울 아이 */
@@ -194,6 +221,10 @@ export default function App() {
   /** 그 프로필로 들어갑니다(이번 방문 기억). */
   const enterAs = useCallback(
     (memberId: string) => {
+      const member = study.members.find((item) => item.id === memberId);
+      const picked = member ? { id: member.id, role: member.role } : null;
+      setPickedMember(picked);
+      markPickedMember(picked);
       study.setCurrentMember(memberId);
       markPickedThisSession();
       setProfilePicked(true);
@@ -202,6 +233,16 @@ export default function App() {
     },
     [study],
   );
+
+  /**
+   * 🗑 골라 둔 **아이** 프로필이 다른 폰에서 지워졌으면(7차 1번) —
+   * 부모 화면으로 조용히 넘어가지 않고 다시 프로필 선택 화면부터 보여 줍니다.
+   * (아이 폰에서 관리자 화면이 PIN 없이 열리지 않게)
+   */
+  const pickedChildGone =
+    profilePicked &&
+    pickedMember?.role === 'child' &&
+    !study.members.some((member) => member.id === pickedMember.id);
 
   /** 프로필 카드를 눌렀을 때 — 부모·PIN 이 걸린 아이는 PIN 화면을 거집니다. */
   const handlePickProfile = (memberId: string) => {
@@ -708,7 +749,7 @@ export default function App() {
     : currentMember.id;
 
   /* 🚪 앱을 열면 프로필 선택 화면부터 — 골라 들어가기 전에는 메인을 그리지 않습니다. */
-  if (!profilePicked) {
+  if (!profilePicked || pickedChildGone) {
     const pickerTarget = pickerParentId ? study.members.find((member) => member.id === pickerParentId) ?? null : null;
     const pickerChild = pickerChildId ? study.members.find((member) => member.id === pickerChildId) ?? null : null;
     return (
