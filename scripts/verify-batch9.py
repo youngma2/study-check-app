@@ -525,7 +525,7 @@ def main() -> None:
             served += read_text(f'{LIVE}{asset.lstrip("/").removeprefix("study-check-app/")}'
                                 if not asset.startswith('http') else asset)
         check('라이브 빌드에 9차 화면이 포함됨',
-              'calendar-view-month' in served and 'shop-shared-note' in served
+              'calendar-view-' in served and 'cal-day-' in served and 'shop-shared-note' in served
               and 'open-inventory' in served and SHARED_NOTE in served, f'assets {len(assets)}개')
 
         live_errors: list[str] = []
@@ -561,7 +561,10 @@ def main() -> None:
             page.get_by_test_id('open-shop').click()
             page.wait_for_timeout(1500)
             first = page.get_by_test_id('shop-products').inner_text()
-            check('라이브: 예원 상점에 상품이 보임', '간식' in first, first.replace('\n', ' ')[:90])
+            first_products = page.locator('[data-testid^="shop-product-"]').evaluate_all(
+                "els => els.map((el) => el.getAttribute('data-testid'))")
+            check('라이브: 예원 상점에 상품이 보임', '간식' in first and len(first_products) > 0,
+                  first.replace('\n', ' ')[:90])
             check('라이브: 아이 화면에 공용 안내 없음', page.get_by_test_id('shop-shared-note').count() == 0)
             page.screenshot(path=str(SHOTS / 'live-child-shop.png'), full_page=True)
             page.get_by_test_id('shop-close').click()
@@ -580,10 +583,11 @@ def main() -> None:
             page.get_by_test_id('open-shop').click()
             page.wait_for_timeout(1500)
             second = page.get_by_test_id('shop-products').inner_text()
-            first_names = [line.strip() for line in first.splitlines() if line.strip().endswith('P') is False]
-            second_names = [line.strip() for line in second.splitlines() if line.strip().endswith('P') is False]
-            check('라이브: 찬율 상점도 같은 가족 공용 상품', '간식' in second and set(first_names) == set(second_names),
-                  f'{len(first_names)} vs {len(second_names)}')
+            second_products = page.locator('[data-testid^="shop-product-"]').evaluate_all(
+                "els => els.map((el) => el.getAttribute('data-testid'))")
+            check('라이브: 찬율 상점도 같은 가족 공용 상품(같은 상품 id)',
+                  '간식' in second and sorted(first_products) == sorted(second_products),
+                  f'{sorted(first_products)} vs {sorted(second_products)}')
             check('라이브: 360px 아이 화면 가로 넘침 없음',
                   page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'))
             page.screenshot(path=str(SHOTS / 'live-child2-360.png'), full_page=True)

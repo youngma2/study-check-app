@@ -23,8 +23,6 @@ export interface DayProgress {
   pending: number;
 }
 
-const EMPTY_PROGRESS: DayProgress = { total: 0, verified: 0, pending: 0 };
-
 /** 월간 달력 요일 머리글 — 주간 달력과 같은 월요일 시작(월 … 일) */
 const WEEKDAY_HEADER = [...WEEKDAY_LABELS.slice(1), WEEKDAY_LABELS[0]];
 
@@ -73,9 +71,8 @@ export function CalendarCard({
   }, [selectedDate]);
 
   const isMonth = view === 'month';
-  const month = isMonth ? monthCursor : startOfMonth(weekStart);
   const days = isMonth ? monthGridDates(monthCursor) : weekDates(weekStart);
-  const infoOf = (iso: string) => progressFor(iso) ?? EMPTY_PROGRESS;
+  const infoOf = (iso: string) => progressFor(iso);
 
   /** 주간 보기의 그 주 공휴일만 아래에 적습니다(월간은 날짜 색으로 보여 줍니다). */
   const weekHolidays = weekDates(weekStart)
@@ -105,7 +102,7 @@ export function CalendarCard({
     >
       <div className="flex items-center gap-1.5">
         <div className="min-w-0 flex-1 pl-1">
-          <p className="text-[13px] font-extrabold tracking-tight text-slate-900">{formatMonthTitle(month)}</p>
+          <p className="text-[13px] font-extrabold tracking-tight text-slate-900">{formatMonthTitle(isMonth ? monthCursor : weekStart)}</p>
           <p data-testid="calendar-subtitle" className="truncate text-[10px] font-semibold text-slate-400">
             {isMonth ? `완료 ${doneDays}일` : formatWeekRange(weekStart)}
           </p>
@@ -198,28 +195,30 @@ export function CalendarCard({
                     !inMonth && 'opacity-35',
                   )}
                 >
-                  {burst ? (
+                  <span className="flex items-center gap-0.5">
                     <span
-                      data-testid={`burst-badge-${iso}`}
-                      aria-label={`버스트 타임 · 경험치 ${study.burstFactorText}`}
-                      className="absolute right-0.5 top-0.5 text-[7px] leading-none"
+                      className={cx(
+                        'grid h-5 min-w-[20px] place-items-center rounded-full px-1 text-[11px] font-extrabold leading-none tabular-nums',
+                        selected
+                          ? 'bg-gradient-to-br from-indigo-500 to-violet-500 text-white'
+                          : iso === today
+                            ? 'bg-indigo-100 text-indigo-700'
+                            : holiday || day.getDay() === 0
+                              ? 'text-rose-600'
+                              : 'text-slate-700',
+                      )}
                     >
-                      🔥
+                      {day.getDate()}
                     </span>
-                  ) : null}
-                  <span
-                    className={cx(
-                      'grid h-5 min-w-[20px] place-items-center rounded-full px-1 text-[11px] font-extrabold leading-none tabular-nums',
-                      selected
-                        ? 'bg-gradient-to-br from-indigo-500 to-violet-500 text-white'
-                        : iso === today
-                          ? 'bg-indigo-100 text-indigo-700'
-                          : holiday || day.getDay() === 0
-                            ? 'text-rose-600'
-                            : 'text-slate-700',
-                    )}
-                  >
-                    {day.getDate()}
+                    {burst ? (
+                      <span
+                        data-testid={`burst-badge-${iso}`}
+                        aria-label={`버스트 타임 · 경험치 ${study.burstFactorText}`}
+                        className="text-[8px] leading-none"
+                      >
+                        🔥
+                      </span>
+                    ) : null}
                   </span>
                   <ProgressTrack info={info} selected={selected} />
                 </button>
