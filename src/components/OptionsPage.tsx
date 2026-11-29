@@ -50,6 +50,18 @@ import { ArrowLeftIcon, CheckIcon, PlusIcon, TrashIcon } from './icons';
 
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
+/**
+ * 🔐 5차 4번 — 부모 PIN 비상 복구 질문 기본 선택지.
+ * 바로 골라 쓰고, 목록에 없는 질문은 입력란에 직접 적을 수 있습니다.
+ */
+const RECOVERY_QUESTION_PRESETS = [
+  '우리 가족이 가장 좋아하는 음식은?',
+  '첫째(아이)가 태어난 병원은?',
+  '가장 기억에 남는 가족 여행지는?',
+  '우리 집 차종 또는 번호판 뒷자리는?',
+  '어릴 적 가장 친했던 친구 이름은?',
+] as const;
+
 function itemsFromHistory(tasks: Task[], memberId: string, weekday: number): RoutineItem[] {
   const today = koreaTodayISO();
   const mine = tasks.filter(
@@ -1587,13 +1599,39 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
 
               <label className="mt-2 block">
                 <span className="px-1 text-[9.5px] font-extrabold text-slate-400">비상 복구 질문</span>
+                {/* 5차 4번 — 바로 고를 수 있는 기본 질문 5개(직접 입력도 그대로 가능) */}
+                <div data-testid="recovery-question-presets" className="mt-1 flex flex-wrap gap-1">
+                  {RECOVERY_QUESTION_PRESETS.map((preset, index) => {
+                    const active = recoveryQuestion.trim() === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        data-testid={`recovery-question-preset-${index}`}
+                        aria-pressed={active}
+                        onClick={() => {
+                          setRecoveryQuestion(preset);
+                          setRecoveryError(null);
+                        }}
+                        className={cx(
+                          'rounded-full px-2 py-1 text-[10px] font-bold leading-tight ring-1 transition active:scale-95',
+                          active
+                            ? 'bg-indigo-600 text-white ring-indigo-600'
+                            : 'bg-white text-slate-500 ring-slate-200',
+                        )}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
+                </div>
                 <input
                   data-testid="recovery-question"
                   value={recoveryQuestion}
                   maxLength={60}
                   onChange={(event) => setRecoveryQuestion(event.target.value)}
-                  placeholder="예: 어릴 적 별명은?"
-                  className="mt-0.5 w-full rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] font-bold text-slate-800 outline-none ring-1 ring-slate-200 placeholder:text-slate-300 focus:ring-indigo-300"
+                  placeholder="위에서 고르거나 직접 적어 주세요 (예: 어릴 적 별명은?)"
+                  className="mt-1 w-full rounded-xl bg-slate-50 px-3 py-2 text-[11.5px] font-bold text-slate-800 outline-none ring-1 ring-slate-200 placeholder:text-slate-300 focus:ring-indigo-300"
                 />
               </label>
               <label className="mt-1.5 block">
@@ -1710,6 +1748,23 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
                   ? ' 복원하면 이 폰의 기록이 그대로 되돌아가요.'
                   : ' 가족 DB가 원본이라, 복원은 이 폰의 옵션(설정)만 되돌려요.'}
               </p>
+
+              {/* 5차 5번 — 백업 파일이 어디에 저장되는지 한눈에 보이게 안내 */}
+              <div
+                data-testid="backup-location"
+                className="mt-2 rounded-xl bg-sky-50 px-2.5 py-2 ring-1 ring-sky-200/70"
+              >
+                <p className="text-[10px] font-extrabold text-sky-900">📁 백업 파일 저장 위치</p>
+                <p className="mt-0.5 text-[10px] font-semibold leading-relaxed text-sky-800">
+                  폰 <b className="font-extrabold">내 파일 → 다운로드(Download)</b> 폴더에
+                  <br />
+                  <b data-testid="backup-filename" className="font-extrabold text-sky-900">{backupFileName()}</b>
+                  {' '}이름으로 저장돼요.
+                </p>
+                <p className="mt-0.5 text-[9px] font-semibold leading-relaxed text-sky-700/80">
+                  크롬은 내려받기 알림의 [저장] 으로 확인할 수 있고, 파일 앱에서 `내 파일 → 다운로드` 를 열면 보여요.
+                </p>
+              </div>
 
               <div className="mt-2 flex gap-1.5">
                 <button

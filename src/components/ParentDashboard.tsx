@@ -21,6 +21,7 @@ import { formatXp, type TierLevel } from '../lib/season';
 import { useStudy } from '../lib/study-context';
 import type { Member } from '../lib/types';
 import { TierEmblem } from './TierBadge';
+import { MonthlySettlement } from './TierFooter';
 import { ArrowLeftIcon, BarChartIcon } from './icons';
 
 /**
@@ -532,6 +533,9 @@ export function ParentDashboard({ onClose }: { onClose: () => void }) {
             spent={spent}
           />
         ))}
+
+        {/* 5차 3번 — 부모 메인에 있던 `월말 결산(월말 티어 로그)` 을 학습 대시보드 안으로 옮겼습니다. */}
+        <MonthlySettlement />
 
         <p className="px-1 pt-1 text-[9px] font-semibold leading-relaxed text-slate-400">
           · 완료율은 부모 확인 완료 기준이고, 📞 통화 항목은 공부 진행도에서 뺐어요.

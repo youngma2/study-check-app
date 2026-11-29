@@ -68,26 +68,50 @@ export function AppHeader({
           <p className="truncate text-[10.5px] font-semibold text-slate-500">{familyName}</p>
         </div>
 
-        <button
-          type="button"
-          data-testid="open-profile"
-          onClick={onOpenProfile}
-          className="flex shrink-0 items-center gap-1 rounded-full bg-white py-1 pl-1 pr-2 ring-1 ring-slate-900/10 shadow-sm transition active:scale-95"
-        >
-          <span className={cx('relative grid h-7 w-7 place-items-center rounded-full text-[14px]', theme.avatar)} aria-hidden>
-            {currentMember.emoji}
-            {tier ? (
-              <span className="absolute -bottom-1 -right-1 rounded-full bg-white p-[1px] shadow-sm ring-1 ring-slate-900/5">
-                <TierEmblem tier={tier.key} division={tier.division} size="xs" />
-              </span>
-            ) : null}
-          </span>
-          <span className="flex flex-col items-start leading-tight">
-            <span className="text-[11px] font-extrabold text-slate-800">{currentMember.name}</span>
-            <span className="text-[8.5px] font-bold text-slate-400">{isParent ? '부모' : '아이'}</span>
-          </span>
-          <ChevronDownIcon className="h-3 w-3 text-slate-400" />
-        </button>
+        {/* 5차 7번 — 프로필 전환은 부모(관리자) 화면에서만.
+            아이 화면은 다른 사람으로 넘어가는 메뉴를 없애고 이름표만 보여 줍니다(본인 ⋮ 메뉴는 유지). */}
+        {isParent ? (
+          <button
+            type="button"
+            data-testid="open-profile"
+            onClick={onOpenProfile}
+            className="flex shrink-0 items-center gap-1 rounded-full bg-white py-1 pl-1 pr-2 ring-1 ring-slate-900/10 shadow-sm transition active:scale-95"
+            aria-label="프로필 · 다른 사람 화면으로 전환"
+          >
+            <span className={cx('relative grid h-7 w-7 place-items-center rounded-full text-[14px]', theme.avatar)} aria-hidden>
+              {currentMember.emoji}
+              {tier ? (
+                <span className="absolute -bottom-1 -right-1 rounded-full bg-white p-[1px] shadow-sm ring-1 ring-slate-900/5">
+                  <TierEmblem tier={tier.key} division={tier.division} size="xs" />
+                </span>
+              ) : null}
+            </span>
+            <span className="flex flex-col items-start leading-tight">
+              <span className="text-[11px] font-extrabold text-slate-800">{currentMember.name}</span>
+              <span className="text-[8.5px] font-bold text-slate-400">부모</span>
+            </span>
+            <ChevronDownIcon className="h-3 w-3 text-slate-400" />
+          </button>
+        ) : (
+          <div
+            data-testid="profile-view-chip"
+            aria-label={`${currentMember.name} 화면`}
+            className="flex shrink-0 items-center gap-1 rounded-full bg-white py-1 pl-1 pr-2 ring-1 ring-slate-900/10 shadow-sm"
+          >
+            <span className={cx('relative grid h-7 w-7 place-items-center rounded-full text-[14px]', theme.avatar)} aria-hidden>
+              {currentMember.emoji}
+              {tier ? (
+                <span className="absolute -bottom-1 -right-1 rounded-full bg-white p-[1px] shadow-sm ring-1 ring-slate-900/5">
+                  <TierEmblem tier={tier.key} division={tier.division} size="xs" />
+                </span>
+              ) : null}
+            </span>
+            <span className="flex flex-col items-start leading-tight">
+              <span className="text-[11px] font-extrabold text-slate-800">{currentMember.name}</span>
+              <span className="text-[8.5px] font-bold text-slate-400">아이</span>
+            </span>
+          </div>
+        )}
 
         {/* 4차 5번 — 아이 화면 상단 우측 점(`⋮`) 메뉴 */}
         {!isParent && onOpenChildProfile ? (

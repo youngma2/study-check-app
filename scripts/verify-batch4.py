@@ -341,12 +341,13 @@ def main() -> None:
             enter_pin('child-pin-key-', '4321')
             check('2 정한 아이 PIN 으로 입장', page.get_by_test_id('open-shop-child').count() == 1)
 
-            # 2 아이가 자기 프로필을 누르면 전용 창
-            page.get_by_test_id('open-profile').click()
-            page.wait_for_timeout(500)
-            page.get_by_test_id('profile-row-mem_child1').click()
+            # 5차 7번 — 아이 화면에서는 프로필 전환 메뉴가 사라지고, ⋮ → 프로필 관리로 자기 창만 엽니다.
+            check('7 아이 화면에 프로필 전환 버튼 없음', page.get_by_test_id('open-profile').count() == 0)
+            page.get_by_test_id('header-more').click()
+            page.wait_for_timeout(250)
+            page.get_by_test_id('menu-profile-manage').click()
             page.wait_for_timeout(600)
-            check('2 아이 프로필을 누르면 아이 전용 창이 열림', page.get_by_test_id('child-profile').count() == 1)
+            check('2·7 ⋮ → 프로필 관리로 아이 전용 창이 열림', page.get_by_test_id('child-profile').count() == 1)
             page.get_by_test_id('child-profile-close').click()
             page.wait_for_timeout(300)
 
@@ -600,7 +601,8 @@ def main() -> None:
         tables = ['tasks', 'family_members', 'family_tier_events', 'family_app_settings', 'family_notes']
         before = {table: rest_count(table) for table in tables}
         sw = read_text(f'{LIVE}sw.js')
-        check('라이브 서비스워커 캐시 v14', 'study-check-shell-v14' in sw,
+        # 캐시 버전은 배포마다 올라갑니다(5차 배포부터 v15).
+        check('라이브 서비스워커 캐시 v15', 'study-check-shell-v15' in sw,
               next((line for line in sw.splitlines() if 'CACHE_NAME' in line), ''))
         live_errors: list[str] = []
         with sync_playwright() as playwright:
@@ -615,7 +617,7 @@ def main() -> None:
             page = context.new_page()
             page.on('console', lambda message: live_errors.append(message.text) if message.type == 'error' else None)
             page.on('pageerror', lambda error: live_errors.append(str(error)))
-            page.goto(f'{LIVE}?v=14')
+            page.goto(f'{LIVE}?v=15')
             page.wait_for_timeout(2500)
             check('라이브: 프로필 선택 화면', page.get_by_test_id('profile-picker').count() == 1)
             check('라이브: 프로필 4개', page.locator('[data-testid^="pick-"]').count() >= 4,

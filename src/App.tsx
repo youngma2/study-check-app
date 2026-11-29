@@ -305,51 +305,54 @@ export default function App() {
   }, []);
 
   /**
-   * [종료] — ① 설치형 앱에서는 창을 실제로 닫아 보고,
-   *        ② 안 닫히면 가드로 쌓아 둔 기록을 **한 번에** 되돌린 뒤, 첫 화면에서 한 칸 더 나가 앱을 닫습니다.
+   * [종료] — ① 팝업을 닫고 뒤로가기 가로채기를 **동기로** 해제한 뒤,
+   *        ② 설치형 앱이면 창을 닫아 보고,
+   *        ③ 가드로 쌓아 둔 기록 **+1칸**을 go() 한 번으로 나갑니다(depth 0 이면 back()).
    *
-   * 예전엔 back() 을 150ms 간격으로 여러 번 불렀는데, 브라우저가 그중 하나만 처리해
-   * "한 번 더 눌러야 꺼지는" 증상이 생겼습니다. 지금은 쌓인 칸 수를 세어 go(-n) 한 번으로 돌아간 뒤,
-   * 앱의 첫 화면에서 back() 한 번으로 나갑니다.
+   * 5차 1번 — 예전엔 `setTimeout(140ms)` 안에서 history 를 건드렸는데, 안드로이드 크롬·PWA 는
+   * 클릭 제스처(user activation)가 끊긴 타이머 안의 history 이동을 막아서 "[종료]를 눌러도 팝업만 닫히고
+   * 앱은 그대로"가 됐습니다. 지금은 클릭 핸들러 안에서 곧바로 한 번에 나갑니다.
+   * 나간 뒤 700ms 가 지나도 화면이 그대로면 브라우저가 막은 것이라 안내만 띄우고,
+   * 그때는 뒤로가기를 다시 잡아 둡니다(앱이 뒤로가기 없이 열린 채 남지 않게).
    */
   const confirmExit = () => {
     setExitOpen(false);
+    // ① 뒤로가기 가로채기를 먼저(동기로) 해제 — 이 클릭 안에서 바로 이동해야 브라우저가 허용합니다.
     const handler = popHandlerRef.current;
     if (handler) window.removeEventListener('popstate', handler);
     popHandlerRef.current = null;
 
+    // ② 설치형 앱(PWA)이면 창을 실제로 닫아 봅니다.
     try {
       window.close();
     } catch {
       /* 브라우저 탭이면 close 는 막혀 있습니다 — 아래에서 이전 화면으로 나갑니다. */
     }
 
+    // ③ 쌓아 둔 가드 기록 수 + 1칸을 한 번에 나갑니다(타이머 없이 즉시).
     const depth = guardDepthRef.current;
     guardDepthRef.current = 0;
+    try {
+      if (depth > 0) window.history.go(-(depth + 1));
+      else window.history.back();
+    } catch {
+      /* 기록을 못 다루는 환경 */
+    }
 
+    // ④ 700ms 뒤에도 이 화면이 보이면 브라우저가 막은 것 — 안내하고 뒤로가기를 다시 잡아 둡니다.
     window.setTimeout(() => {
       if (document.visibilityState !== 'visible') return;
-      if (depth > 0) {
+      setToast('이 창은 브라우저가 닫기를 막았어요 · 홈 버튼으로 앱을 닫아 주세요');
+      if (!popHandlerRef.current && handler) {
+        popHandlerRef.current = handler;
+        window.addEventListener('popstate', handler);
         try {
-          window.history.go(-depth);
+          window.history.pushState({ studyGuard: (guardDepthRef.current += 1) }, '');
         } catch {
           /* 기록을 못 다루는 환경 */
         }
       }
-      window.setTimeout(() => {
-        if (document.visibilityState !== 'visible') return;
-        try {
-          window.history.back();
-        } catch {
-          /* 기록을 못 다루는 환경 */
-        }
-        window.setTimeout(() => {
-          if (document.visibilityState === 'visible') {
-            setToast('이 창은 브라우저가 닫기를 막았어요 · 홈 버튼으로 앱을 닫아 주세요');
-          }
-        }, 800);
-      }, 260);
-    }, 140);
+    }, 700);
   };
 
   useOverlayBack(profileOpen, () => setProfileOpen(false));
@@ -359,7 +362,8 @@ export default function App() {
   useOverlayBack(shopOpen, () => setShopOpen(false));
   useOverlayBack(inventoryOpen, () => setInventoryOpen(false));
   useOverlayBack(childProfileId !== null, () => setChildProfileId(null));
-  useOverlayBack(exitOpen, () => setExitOpen(false));
+  // 종료 확인 창은 아래 popstate 처리(exitOpenRef)에서 직접 닫습니다.
+  // 여기서 또 등록하면 [종료] 를 누를 때 "팝업만 닫히고 못 나가는" 충돌이 생깁니다(5차 1번).
 
   const latestUnseen = unseenNotes[0] ?? null;
   /** 자동 알림(티어 승급·부재중 전화 등)은 '쪼꼬' 로 보여 줍니다(supabase/notes-jjokko.sql). */
@@ -1134,7 +1138,8 @@ export default function App() {
             : '완료를 누르면 그 시각이 바로 기록돼요. 삭제·되돌리기는 부모님만 할 수 있어요.'}
         </p>
 
-        {/* ⑨·⑩ 티어 범례 + 최근 12개월 월말 결산 (아이·부모 화면 맨 아래) */}
+        {/* ⑨·⑩ 티어 범례 + 최근 12개월 월말 결산 — 5차 2·3번부터는 아이 화면에만 붙습니다.
+            (부모 화면은 범례를 빼고, 월말 결산은 📊 학습 대시보드 안으로 옮겼어요) */}
         <TierFooter />
       </main>
 
@@ -1142,6 +1147,13 @@ export default function App() {
         <div className="pointer-events-none h-8 bg-gradient-to-t from-[#f5f6fa] to-transparent" />
         <div data-fixed-bottom className="bg-[#f5f6fa]/95 backdrop-blur-xl">
           <div className="mx-auto w-full max-w-md px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+            {/* 5차 6번 — 이 버튼은 '이날(선택한 날)에만' 들어가는 1회성 등록임을 버튼 바로 위에 알립니다. */}
+            <p
+              data-testid="add-once-hint"
+              className="mb-1.5 text-center text-[9px] font-bold leading-tight text-slate-400"
+            >
+              이날 공부 추가 · <b className="font-extrabold text-slate-500">선택한 날에만 적용되는 1회성 등록</b>이에요
+            </p>
             <button
               type="button"
               data-testid="open-add"
@@ -1149,7 +1161,7 @@ export default function App() {
               className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-indigo-600 py-3.5 text-[13.5px] font-extrabold text-white shadow-float transition active:scale-[0.98]"
             >
               <PlusIcon className="h-4 w-4" strokeWidth={2.5} />
-              {isParent ? '숙제 추가' : '내 공부 추가'}
+              {isParent ? '이날 공부 추가' : '내 공부 추가'}
             </button>
           </div>
         </div>

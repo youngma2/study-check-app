@@ -325,7 +325,11 @@ def main() -> None:
             check('13 광고 슬롯 높이 0 (눈에 거슬리지 않음)', page.evaluate("document.querySelector('[data-testid=\"ad-slot-main\"]').offsetHeight") == 0)
             check('13 광고 문구가 보이지 않음', page.locator('text=광고 자리').count() == 0)
 
-            # ---------------------------------------------------------- 1 월말 결산 3개월
+            # ---------------------------------------------------------- 1 월말 결산 3개월 (5차 3번 — 학습 대시보드 안)
+            page.get_by_test_id('parent-week-summary').click()
+            page.wait_for_timeout(700)
+            check('5차 3번 월말 결산이 학습 대시보드 안에 있음',
+                  page.locator('[data-testid="parent-dashboard"] [data-testid="monthly-log"]').count() == 1)
             rows_child1 = page.locator('[data-testid^="monthly-row-mem_child1-"]')
             check('1 월말 결산 기본 3개월', rows_child1.count() == 3, str(rows_child1.count()))
             page.get_by_test_id('monthly-log-toggle').click()
@@ -335,6 +339,8 @@ def main() -> None:
             page.get_by_test_id('monthly-log-toggle').click()
             page.wait_for_timeout(300)
             check('1 [접기] → 다시 3개월', page.locator('[data-testid^="monthly-row-mem_child1-"]').count() == 3)
+            page.get_by_test_id('dashboard-close').click()
+            page.wait_for_timeout(400)
             check('5 부모 카드의 뽑기 상자 기본 3개', page.locator('[data-testid^="reward-box-ev_box"]').count() == 3,
                   str(page.locator('[data-testid^="reward-box-ev_box"]').count()))
             page.get_by_test_id('boxes-toggle-mem_child1').click()

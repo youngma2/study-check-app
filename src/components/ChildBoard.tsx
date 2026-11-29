@@ -84,7 +84,8 @@ export function ChildBoard({
         {canAdd ? (
           <button
             type="button"
-            aria-label={`${member.name} 숙제 추가`}
+            aria-label={`${member.name} 이날 공부 추가`}
+            title="이날 공부 추가 (선택한 날에만 적용되는 1회성 등록)"
             onClick={onAdd}
             className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200 active:scale-90"
           >
@@ -104,9 +105,13 @@ export function ChildBoard({
               onClick={onAdd}
               className="mt-1.5 text-[11px] font-extrabold text-indigo-600 active:opacity-70"
             >
-              + 항목 추가하기
+              + 이날 공부 추가하기
             </button>
           ) : null}
+          {/* 5차 6번 — 이 추가는 선택한 날에만 들어가는 1회성 등록임을 알립니다. */}
+          <p className="mt-1 text-[8.5px] font-bold leading-tight text-slate-300">
+            선택한 날에만 적용되는 1회성 등록 · 고정 기본 목록은 옵션에서
+          </p>
         </div>
       ) : (
         <ul className="space-y-1.5">

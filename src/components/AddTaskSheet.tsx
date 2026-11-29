@@ -102,6 +102,22 @@ export function AddTaskSheet({
       }
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        {/* 5차 6번 — 이 입력창은 '선택한 날 하루'에만 들어가는 1회성 등록입니다.
+            매일 반복되는 고정 기본 목록은 부모 옵션(📚 공부 목록)에서 관리해요. */}
+        {!editing ? (
+          <div
+            data-testid="add-once-notice"
+            className="rounded-xl bg-indigo-50 px-3 py-2 ring-1 ring-indigo-100"
+          >
+            <p className="text-[11.5px] font-extrabold leading-snug text-indigo-700">
+              선택한 날에만 적용되는 1회성 등록이에요
+            </p>
+            <p className="mt-0.5 text-[9.5px] font-semibold leading-relaxed text-indigo-500">
+              매일 반복되는 고정 기본 목록은 부모님 <b className="font-extrabold">옵션 → 📚 공부 목록</b>에서 관리해요.
+            </p>
+          </div>
+        ) : null}
+
         <div>
           <FieldLabel>누구 공부인가요?</FieldLabel>
           {isChildView ? (
