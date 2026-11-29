@@ -1946,7 +1946,7 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
                 </p>
               ) : null}
               <p className="mt-1.5 text-[9px] font-semibold leading-relaxed text-slate-400">
-                지운 계정의 공부·포인트·뽑기 기록은 되살릴 수 없어요. 필요하면 먼저
+                지운 계정의 공부·포인트·뽑기 기록은 앱 안에서 되살릴 수 없어요. 필요하면 먼저
                 <b className="font-extrabold text-slate-500"> 💾 데이터 백업</b>으로 저장해 두세요.
               </p>
             </section>
@@ -2133,7 +2133,7 @@ export function OptionsPage({ onClose, onNotify }: OptionsPageProps) {
               className="mt-1 text-[10.5px] font-semibold leading-relaxed text-slate-500"
             >
               {deleteTarget.role === 'parent' ? '관리자' : '학생'} 계정이에요.
-              <br />이 계정의 공부 기록·포인트·뽑기 기록도 함께 사라지고, 되살릴 수 없어요.
+              <br />이 계정의 공부 기록·포인트·뽑기 기록도 함께 사라지고, 되살리려면 미리 받아 둔 백업 파일이 있어야 해요.
             </p>
             {deleteError ? (
               <p className="mt-1.5 text-[10px] font-bold text-rose-500">{deleteError}</p>

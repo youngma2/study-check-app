@@ -331,8 +331,8 @@ def main() -> None:
             page.wait_for_timeout(400)
             check('1 [삭제] 1단계 → 확인 팝업', page.get_by_test_id('account-delete-confirm').count() == 1)
             warning = page.get_by_test_id('account-delete-warning').inner_text()
-            check('1 확인 팝업이 기록 삭제·되돌릴 수 없음을 알림',
-                  '공부 기록' in warning and '되살릴 수 없' in warning, warning.replace('\n', ' ')[:80])
+            check('1 확인 팝업이 기록 삭제·백업 필요를 알림',
+                  '공부 기록' in warning and '백업' in warning, warning.replace('\n', ' ')[:90])
             page.screenshot(path=str(SHOTS / 'accounts-confirm-390.png'), full_page=True)
             page.get_by_test_id('account-delete-cancel').click()
             page.wait_for_timeout(400)
